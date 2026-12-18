@@ -26,6 +26,10 @@ class Store(ctx: Context) {
             .put("expire", it.expire).put("h", it.intervalH).put("t", it.updated).put("links", JSONArray(it.links))
     }).toString()).apply()
 
+    var userAgent: String
+        get() = p.getString("ua", "Threshold/0.1")!!
+        set(v) { p.edit().putString("ua", v.ifBlank { "Threshold/0.1" }).apply() }
+
     /** Package names that bypass the VPN (split tunneling). */
     var bypass: Set<String>
         get() = p.getStringSet("bypass", emptySet())!!

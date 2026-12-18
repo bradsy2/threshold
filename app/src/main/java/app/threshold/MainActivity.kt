@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.threshold.model.*
 import app.threshold.vpn.State
 import app.threshold.vpn.ThresholdVpnService
@@ -31,6 +32,7 @@ class MainActivity : ComponentActivity() {
     private var selected by mutableStateOf<String?>(null)
     private var pings by mutableStateOf(mapOf<String, Int?>())
     private var showApps by mutableStateOf(false)
+    private var showUa by mutableStateOf(false)
 
     private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == RESULT_OK) startVpn()
@@ -56,26 +58,27 @@ class MainActivity : ComponentActivity() {
     private fun Screen() {
         val on by State.connected.collectAsState()
         val err by State.error.collectAsState()
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxSize().systemBarsPadding().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Threshold", style = MaterialTheme.typography.headlineSmall)
             Button(onClick = { if (on) stopVpn() else connect() }, Modifier.fillMaxWidth()) {
                 Text(if (on) "Отключить" else "Подключить")
             }
             err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = {
                     scanner.launch(ScanOptions().setBeepEnabled(false).setPrompt("Наведите камеру на QR-код"))
-                }) { Text("QR") }
+                }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp)) { Text("QR", maxLines = 1, fontSize = 13.sp) }
                 OutlinedButton(onClick = {
                     val cb = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                     cb.primaryClip?.getItemAt(0)?.text?.toString()?.let(::addFrom)
-                }) { Text("Буфер") }
-                OutlinedButton(onClick = ::pingAll) { Text("Пинг") }
-                OutlinedButton(onClick = ::selectBest) { Text("Лучший") }
+                }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp)) { Text("Буфер", maxLines = 1, fontSize = 13.sp) }
+                OutlinedButton(onClick = ::pingAll, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp)) { Text("Пинг", maxLines = 1, fontSize = 13.sp) }
+                OutlinedButton(onClick = ::selectBest, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp)) { Text("Лучший", maxLines = 1, fontSize = 13.sp) }
             }
             OutlinedButton(onClick = { showApps = true }, Modifier.fillMaxWidth()) {
                 Text("Приложения мимо VPN (${store.bypass.size})")
             }
+            OutlinedButton(onClick = { showUa = true }, Modifier.fillMaxWidth()) { Text("User-Agent подписки: ${store.userAgent}", maxLines = 1) }
             if (subs.isEmpty()) Text("Добавьте подписку (ссылка или QR) или отдельный сервер.")
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 subs.forEach { sub ->
@@ -106,6 +109,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (showApps) AppsDialog()
+        if (showUa) UaDialog()
     }
 
     @Composable
@@ -135,6 +139,28 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    @Composable
+    private fun UaDialog() {
+        var text by remember { mutableStateOf(store.userAgent) }
+        AlertDialog(
+            onDismissRequest = { showUa = false },
+            title = { Text("User-Agent подписки") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Некоторые провайдеры отдают подписку только известным клиентам. Укажите значение из инструкции провайдера.",
+                        style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    store.userAgent = text; showUa = false
+                    subs.filter { it.url.isNotEmpty() }.forEach { addSub(it.url) }
+                }) { Text("Сохранить") }
+            },
+        )
+    }
+
     private fun gb(b: Long) = "%.1f ГБ".format(b / 1_073_741_824.0)
 
     /** Accepts a subscription URL, a deeplink like threshold://add/https://..., or plain links / base64 text. */
@@ -152,7 +178,7 @@ class MainActivity : ComponentActivity() {
 
     private fun addSub(url: String) = Thread {
         try {
-            val r = Net.fetch(url)
+            val r = Net.fetch(url, store.userAgent)
             runOnUiThread {
                 upsert(Sub(url, r.title ?: Uri.parse(url).host ?: "Подписка", r.used, r.total, r.expire,
                     r.intervalH, System.currentTimeMillis(), r.servers.map { it.raw }))
@@ -162,7 +188,7 @@ class MainActivity : ComponentActivity() {
 
     private fun upsert(sub: Sub) {
         subs = if (subs.any { it.url == sub.url }) subs.map { if (it.url == sub.url) sub else it } else subs + sub
-        if (selected == null) selected = sub.links.firstOrNull()
+        if (selected == null || subs.none { selected in it.links }) selected = sub.links.firstOrNull()
         store.saveSubs(subs)
     }
 

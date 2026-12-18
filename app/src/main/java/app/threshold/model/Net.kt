@@ -10,10 +10,10 @@ object Net {
     class Fetched(val title: String?, val servers: List<Server>, val used: Long, val total: Long, val expire: Long, val intervalH: Int)
 
     /** Downloads a subscription and reads provider headers: profile-title, subscription-userinfo, profile-update-interval. Call off the main thread. */
-    fun fetch(url: String): Fetched {
+    fun fetch(url: String, ua: String = "Threshold/0.1"): Fetched {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 10_000; c.readTimeout = 15_000
-        c.setRequestProperty("User-Agent", "Threshold/0.1")
+        c.setRequestProperty("User-Agent", ua)
         try {
             val body = c.inputStream.bufferedReader().readText()
             val info = (c.getHeaderField("subscription-userinfo") ?: "").split(';').mapNotNull {
