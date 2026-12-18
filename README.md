@@ -1,0 +1,34 @@
+# Threshold (Android skeleton)
+
+Kotlin + Jetpack Compose. Open the folder in Android Studio (Koala or newer) and sync; Studio creates the Gradle wrapper.
+
+## What is done
+- Link and subscription parsing: vless, vmess, trojan, ss (`model/LinkParser.kt`)
+- QR scanning via ZXing, paste from clipboard, server list kept in SharedPreferences
+- `ThresholdVpnService`: VPN permission, TUN interface, start and stop
+- `core/XrayConfig.kt`: builds an Xray JSON config from a server (TLS, Reality, WS, gRPC)
+
+## What is left: connecting the core
+`core/XrayEngine.kt` is a stub. The data path is:
+apps -> TUN -> tun2socks -> SOCKS 127.0.0.1:10808 -> Xray -> server
+
+1. Put an Xray AAR (for example libv2ray from 2dust/AndroidLibXrayLite) into `app/libs/`.
+2. Add a tun2socks library (for example hev-socks5-tunnel, JNI) that reads from the TUN fd.
+3. Fill in `XrayEngine.start()` and `stop()`; keep the `Engine` interface.
+4. Core sockets must bypass the tunnel: either `protect(fd)` or `addDisallowedApplication` (already set).
+
+Alternative: sing-box via `libbox`, which can take over TUN itself. Then replace `XrayConfig` with a sing-box config.
+
+## Next steps
+Subscription URL download with auto-update, ping test, per-app routing, IPv6, notification, DataStore instead of SharedPreferences.
+
+Not compiled yet: the project was written without Android SDK access.
+
+## Happ-style features (added)
+- Subscriptions by URL: `Net.fetch` reads `profile-title`, `subscription-userinfo` (traffic, expiry), `profile-update-interval`; auto-refresh on launch when due; tap a group header to refresh
+- Deeplink `threshold://add/<subscription URL>` (add more `<data android:scheme="...">` lines in the manifest for other schemes)
+- URL or QR with a subscription link is fetched automatically; plain links and base64 go to the «Вручную» group
+- TCP ping for all servers, «Лучший» picks the fastest
+- Split tunneling: app picker, applied in `ThresholdVpnService` through `addDisallowedApplication`
+
+Not done: routing modes («Мимо РФ», «Заблокированное») need geosite/geoip rules in `XrayConfig`; background auto-update (WorkManager); `routing` and `announce` provider headers.

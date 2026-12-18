@@ -1,0 +1,8 @@
+package app.threshold.core
+
+/** Contract between the VPN service and a proxy core. Swap implementations without touching the UI. */
+interface Engine {
+    /** [tunFd] is the TUN descriptor from VpnService; [protect] keeps the core's own sockets out of the tunnel. */
+    fun start(configJson: String, tunFd: Int, protect: (Int) -> Boolean)
+    fun stop()
+}

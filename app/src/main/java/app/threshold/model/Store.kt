@@ -1,0 +1,33 @@
+package app.threshold.model
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class Sub(
+    val url: String, val title: String, val used: Long = 0, val total: Long = 0,
+    val expire: Long = 0, val intervalH: Int = 24, val updated: Long = 0, val links: List<String> = emptyList(),
+)
+
+class Store(ctx: Context) {
+    private val p = ctx.getSharedPreferences("threshold", Context.MODE_PRIVATE)
+
+    fun loadSubs(): List<Sub> = try {
+        val a = JSONArray(p.getString("subs", "[]"))
+        (0 until a.length()).map {
+            val o = a.getJSONObject(it); val l = o.getJSONArray("links")
+            Sub(o.getString("url"), o.getString("title"), o.getLong("used"), o.getLong("total"),
+                o.getLong("expire"), o.getInt("h"), o.getLong("t"), (0 until l.length()).map(l::getString))
+        }
+    } catch (e: Exception) { emptyList() }
+
+    fun saveSubs(s: List<Sub>) = p.edit().putString("subs", JSONArray(s.map {
+        JSONObject().put("url", it.url).put("title", it.title).put("used", it.used).put("total", it.total)
+            .put("expire", it.expire).put("h", it.intervalH).put("t", it.updated).put("links", JSONArray(it.links))
+    }).toString()).apply()
+
+    /** Package names that bypass the VPN (split tunneling). */
+    var bypass: Set<String>
+        get() = p.getStringSet("bypass", emptySet())!!
+        set(v) { p.edit().putStringSet("bypass", v).apply() }
+}
