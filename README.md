@@ -32,3 +32,8 @@ Not compiled yet: the project was written without Android SDK access.
 - Split tunneling: app picker, applied in `ThresholdVpnService` through `addDisallowedApplication`
 
 Not done: routing modes («Мимо РФ», «Заблокированное») need geosite/geoip rules in `XrayConfig`; background auto-update (WorkManager); `routing` and `announce` provider headers.
+
+## Xray core
+CI downloads `libv2ray.aar` (2dust/AndroidLibXrayLite, the same core as v2rayNG) into `app/libs`. `XrayEngine` calls it by reflection, so any version compiles.
+The VPN service hands Xray the TUN descriptor; the config uses Xray's built-in `tun` inbound (no separate tun2socks).
+If connecting fails, the error text on the main screen names the missing method or the Xray config error.

@@ -35,10 +35,10 @@ class ThresholdVpnService : VpnService() {
                 .addDisallowedApplication(packageName) // keeps the core's own traffic out of the tunnel
                 .also { b -> Store(this).bypass.forEach { runCatching { b.addDisallowedApplication(it) } } } // split tunneling
                 .establish() ?: error("VPN permission was not granted")
-            engine.start(XrayConfig.build(s), tun!!.fd, ::protect)
+            engine.start(XrayConfig.build(s), tun!!.dup().detachFd(), ::protect)
             State.connected.value = true
         } catch (e: Throwable) {
-            State.error.value = e.message ?: e.javaClass.simpleName
+            State.error.value = (e.cause ?: e).let { it.message ?: it.javaClass.simpleName }
             stop()
         }
     }

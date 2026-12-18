@@ -42,10 +42,10 @@ object XrayConfig {
         }
         if (s.proto != "ss") out.put("streamSettings", stream)
 
-        val inbound = JSONObject().put("tag", "socks").put("listen", "127.0.0.1").put("port", SOCKS_PORT)
-            .put("protocol", "socks").put("settings", JSONObject().put("udp", true))
+        val inbound = JSONObject().put("tag", "tun").put("protocol", "tun")
+            .put("settings", JSONObject().put("name", "xray0").put("MTU", 1500).put("userLevel", 0))
             .put("sniffing", JSONObject().put("enabled", true)
-                .put("destOverride", JSONArray().put("http").put("tls")))
+                .put("destOverride", JSONArray().put("http").put("tls").put("quic")))
         return JSONObject()
             .put("log", JSONObject().put("loglevel", "warning"))
             .put("dns", JSONObject().put("servers", JSONArray().put(dns)))
