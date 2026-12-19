@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import app.threshold.model.*
+import app.threshold.vpn.Notifier
 import app.threshold.vpn.State
 import app.threshold.vpn.ThresholdVpnService
 import com.journeyapps.barcodescanner.ScanContract
@@ -104,16 +105,19 @@ class MainActivity : ComponentActivity() {
     private var homePing by mutableStateOf<Int?>(null)
     private var pinging by mutableStateOf(false)
     private var refreshing by mutableStateOf(false)
+    private val pool = java.util.concurrent.Executors.newFixedThreadPool(12)
 
     private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == RESULT_OK) startVpn()
     }
     private val scanner = registerForActivityResult(ScanContract()) { r -> r.contents?.let(::addFrom) }
+    private val notifPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 33 && savedInstanceState == null) notifPerm.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         subs = store.loadSubs()
-        selected = subs.flatMap { it.links }.firstOrNull()
+        resolveSelected()
         bypassN = store.bypass.size
         ua = store.userAgent
         frag = store.fragment
@@ -187,10 +191,7 @@ class MainActivity : ComponentActivity() {
         val on by State.connected.collectAsState()
         val err by State.error.collectAsState()
         val since by State.since.collectAsState()
-        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
         LaunchedEffect(on) { if (on) { delay(2000); testHomePing() } else homePing = null }
-        LaunchedEffect(on) { while (on) { now = System.currentTimeMillis(); delay(1000) } }
-        val secs = if (on && since > 0) ((now - since) / 1000).coerceAtLeast(0) else 0L
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(20.dp))
@@ -198,8 +199,7 @@ class MainActivity : ComponentActivity() {
                 Modifier.size(84.dp).clip(RoundedCornerShape(20.dp)).border(1.dp, p.acHi.copy(alpha = .6f), RoundedCornerShape(20.dp)))
             Spacer(Modifier.height(12.dp))
             Text(if (on) "Подключено" else "Не подключено", color = if (on) p.acHi else p.tx, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Text(if (on) "%02d:%02d:%02d".format(secs / 3600, secs / 60 % 60, secs % 60) else "", color = p.mu,
-                modifier = Modifier.height(26.dp))
+            ConnTimer(on, since)
             PowerButton(on) { if (on) stopVpn() else connect() }
             PingPill()
             Spacer(Modifier.height(20.dp))
@@ -235,6 +235,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** Own composable so only the timer recomposes every second, not the whole screen. */
+    @Composable
+    private fun ConnTimer(on: Boolean, since: Long) {
+        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(on) { while (on) { now = System.currentTimeMillis(); delay(1000) } }
+        val secs = if (on && since > 0) ((now - since) / 1000).coerceAtLeast(0) else 0L
+        Text(if (on) "%02d:%02d:%02d".format(secs / 3600, secs / 60 % 60, secs % 60) else "", color = P.mu,
+            modifier = Modifier.height(26.dp))
     }
 
     @Composable
@@ -305,7 +315,7 @@ class MainActivity : ComponentActivity() {
                     item(key = "h" + sub.url + sub.title) { SubHeader(sub) }
                     items(sub.links.mapNotNull(LinkParser::parse), key = { sub.url + "|" + it.raw }) { s ->
                         ServerCard(s, s.raw == selected, pings.containsKey(s.raw), pings[s.raw],
-                            { selected = s.raw }) { deleteServer(s.raw) }
+                            { selectServer(s.raw) }) { deleteServer(s.raw) }
                     }
                 }
             }
@@ -337,7 +347,7 @@ class MainActivity : ComponentActivity() {
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(s.name, color = p.tx, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${s.proto}, ${s.host}:${s.port}", color = p.mu, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${s.proto.uppercase()}${s.params["security"]?.takeIf { it.isNotEmpty() && it != "none" }?.let { " + " + it.uppercase() } ?: ""}, ${s.host}:${s.port}${if (s.proto == "tuic") " — не поддерживается" else ""}", color = p.mu, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (hasPing) Text(ping?.let { "$it мс" } ?: "нет ответа", fontWeight = FontWeight.Medium,
                     color = when { ping == null -> p.bad; ping < 120 -> p.good; ping < 250 -> p.warn; else -> p.bad })
@@ -353,7 +363,7 @@ class MainActivity : ComponentActivity() {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Title("Добавить")
-            Text("Вставьте ссылку подписки (https://…), ссылки vless://, vmess://, trojan://, ss:// или содержимое подписки.",
+            Text("Вставьте ссылку подписки (https://…), ключи vless://, vmess://, trojan://, ss://, socks://, wireguard://, hysteria2://, JSON-конфиг или содержимое подписки.",
                 color = p.mu, fontSize = 14.sp)
             OutlinedTextField(value = text, onValueChange = { text = it },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
@@ -495,6 +505,13 @@ class MainActivity : ComponentActivity() {
 
     // ---------- Logic ----------
 
+    private fun checkAlerts(title: String, used: Long, total: Long, expire: Long) {
+        val now = System.currentTimeMillis() / 1000
+        if (expire > 0 && expire < now) Notifier.alert(this, 10, "Подписка истекла", title)
+        else if (expire > 0 && expire - now < 3 * 86400) Notifier.alert(this, 10, "Подписка скоро закончится", "$title: осталось меньше 3 дней")
+        if (total > 0 && used.toDouble() / total > 0.9) Notifier.alert(this, 11, "Трафик почти закончился", "$title: использовано ${used * 100 / total}%")
+    }
+
     private fun deviceHeaders(): Map<String, String> {
         val id = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: "threshold"
         val hwid = MessageDigest.getInstance("SHA-256").digest("threshold:$id".toByteArray())
@@ -515,7 +532,7 @@ class MainActivity : ComponentActivity() {
             ?: t.takeIf { it.startsWith("http://") || it.startsWith("https://") }
         if (url != null) { toast("Загружаю подписку…"); addSub(url) } else {
             val links = LinkParser.parseAll(t).map { it.raw }
-            if (links.isEmpty()) { toast("Ссылки не распознаны"); return }
+            if (links.isEmpty()) { toast(diagnose(t)); return }
             val manual = subs.firstOrNull { it.url.isEmpty() } ?: Sub("", "Вручную")
             upsert(manual.copy(links = (manual.links + links).distinct()))
             toast("Добавлено серверов: ${links.size}")
@@ -531,8 +548,9 @@ class MainActivity : ComponentActivity() {
                     upsert(Sub(url, r.title ?: Uri.parse(url).host ?: "Подписка", r.used, r.total, r.expire,
                         r.intervalH, System.currentTimeMillis(), r.servers.map { it.raw }))
                 }
+                checkAlerts(r.title ?: Uri.parse(url).host ?: "Подписка", r.used, r.total, r.expire)
                 val stub = r.servers.isEmpty() || r.servers.all { it.host == "0.0.0.0" || it.host == "127.0.0.1" }
-                if (stub) toast("Провайдер не принял клиент («${r.servers.firstOrNull()?.name ?: "пусто"}»). Смените User-Agent в настройках")
+                if (stub) toast(r.hint ?: "Провайдер не принял клиент («${r.servers.firstOrNull()?.name ?: "пусто"}»). Смените User-Agent в настройках")
                 else toast("Подписка обновлена: ${r.servers.size}")
                 r.announce?.let { toast(it) }
             } catch (e: Exception) { toast("Подписка: ${e.message}") }
@@ -542,24 +560,49 @@ class MainActivity : ComponentActivity() {
 
     private fun upsert(sub: Sub) {
         subs = if (subs.any { it.url == sub.url }) subs.map { if (it.url == sub.url) sub else it } else subs + sub
-        if (selected == null || subs.none { selected in it.links }) selected = sub.links.firstOrNull()
+        resolveSelected()
         store.saveSubs(subs)
     }
 
     private fun deleteServer(raw: String) {
         subs = subs.map { it.copy(links = it.links - raw) }.filter { it.links.isNotEmpty() || it.url.isNotEmpty() }
-        if (selected == raw) selected = subs.flatMap { it.links }.firstOrNull()
+        if (selected == raw) { store.selectedId = null; resolveSelected() }
         store.saveSubs(subs)
+    }
+
+    private fun diagnose(t: String) = when {
+        t.startsWith("happ://crypt") -> "Это зашифрованная ссылка Happ, её открывает только Happ. Возьмите обычную ссылку подписки (https://…)"
+        t.startsWith("ssr://") -> "ShadowsocksR не поддерживается ядром Xray"
+        t.startsWith("hysteria://") -> "Hysteria v1 не поддерживается ядром Xray"
+        t.contains("proxies:") -> "Формат Clash не поддерживается. Запросите подписку для v2rayNG"
+        else -> "Ключи не распознаны"
+    }
+
+    private fun idOf(raw: String): String? = LinkParser.parse(raw)?.let { "${it.proto}|${it.host}|${it.port}|${it.name}" }
+
+    /** Keeps the user's choice across restarts and subscription refreshes (matched by stable id, not by raw link). */
+    private fun resolveSelected() {
+        val saved = store.selectedId
+        val all = subs.flatMap { it.links }
+        selected = all.firstOrNull { saved != null && idOf(it) == saved } ?: all.firstOrNull { it == selected } ?: all.firstOrNull()
+    }
+
+    /** Selects a server; if the VPN is on, reconnects to it right away. */
+    private fun selectServer(raw: String) {
+        if (selected == raw) return
+        selected = raw
+        store.selectedId = idOf(raw)
+        if (State.connected.value) startVpn()
     }
 
     private fun allServers() = subs.flatMap { it.links.mapNotNull(LinkParser::parse) }
 
     private fun pingAll() = allServers().forEach { s ->
-        Thread { val ms = Net.ping(s.host, s.port); runOnUiThread { pings = pings + (s.raw to ms) } }.start()
+        pool.execute { val ms = Net.ping(s.host, s.port); runOnUiThread { pings = pings + (s.raw to ms) } }
     }
 
     private fun selectBest() {
-        pings.filterValues { it != null }.minByOrNull { it.value!! }?.let { selected = it.key } ?: pingAll()
+        pings.filterValues { it != null }.minByOrNull { it.value!! }?.let { selectServer(it.key) } ?: pingAll()
     }
 
     /** Connected: real delay through the tunnel (like Happ). Otherwise: TCP ping to the selected server. */
@@ -582,8 +625,10 @@ class MainActivity : ComponentActivity() {
         if (prepare != null) vpnPermission.launch(prepare) else startVpn()
     }
 
-    private fun startVpn() = startService(Intent(this, ThresholdVpnService::class.java)
-        .putExtra(ThresholdVpnService.EXTRA_LINK, selected))
+    private fun startVpn() {
+        store.lastServer = selected
+        startService(Intent(this, ThresholdVpnService::class.java).putExtra(ThresholdVpnService.EXTRA_LINK, selected))
+    }
 
     private fun stopVpn() = startService(Intent(this, ThresholdVpnService::class.java)
         .setAction(ThresholdVpnService.ACTION_STOP))

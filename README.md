@@ -42,3 +42,18 @@ If connecting fails, the error text on the main screen names the missing method 
 - Debug builds are signed with the fixed key `app/threshold.keystore` (password `threshold`), so every new APK installs over the previous one. versionCode follows the GitHub run number.
 - Android TV: leanback launcher entry and banner, D-pad focus ring, QR button hidden when there is no camera.
 - Apple platforms (iOS, macOS, tvOS) need a separate SwiftUI + NetworkExtension project and an Apple Developer account; not included.
+
+## Performance, notifications, Reality
+- CI builds a release APK (R8 + resource shrinking, same signing key); falls back to debug if release fails. Parsed links are cached, pings run on a thread pool, the timer recomposes alone.
+- VLESS + Reality (pbk, sid, sni, fp, spx, flow=xtls-rprx-vision), TLS (alpn, fp), transports tcp, ws, grpc, httpupgrade, xhttp. The server list shows e.g. VLESS + REALITY.
+- Ongoing notification with live timer and a Disconnect button; alerts when a subscription expires within 3 days or traffic passes 90%. Quick Settings tile toggles the VPN.
+
+## Keys and selection
+- Parsed: vless, vmess (JSON and URI), trojan, ss (SIP002, legacy, 2022), socks, wireguard, hysteria2/hy2, tuic (parsed only; Xray cannot run it), full Xray JSON configs and arrays of them.
+- Selected server is stored by a stable id and restored after restarts and subscription refreshes; picking another server while connected reconnects at once.
+- Notification: server name as the title, "Подключено", live timer, Disconnect action.
+
+## More keys
+- Transports: kcp, h2/http, tcp with HTTP header; ws early data (ed), grpc authority, xhttp extra, TLS ech, Reality mldsa65Verify (pqv).
+- sing-box JSON subscriptions (vless, vmess, trojan, shadowsocks, socks, hysteria2) are converted to standard keys.
+- Not runnable by Xray: TUIC, Hysteria v1, ShadowsocksR, Clash YAML, encrypted happ://crypt links. The app says why.

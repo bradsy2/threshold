@@ -18,16 +18,20 @@ jobs:
           gh release download --repo 2dust/AndroidLibXrayLite --pattern 'libv2ray.aar' --dir app/libs --clobber \
             || echo "::warning::libv2ray.aar was not downloaded; the app will report that the core is missing"
           ls -la app/libs
-      - run: gradle assembleDebug --no-daemon
+      - name: Build (release with R8, falls back to debug)
+        run: |
+          gradle assembleRelease --no-daemon || { echo "::warning::release build failed, building debug"; gradle assembleDebug --no-daemon; }
       - uses: actions/upload-artifact@v4
         with:
           name: threshold-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/**/*.apk
       - name: Publish APK as a release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk Threshold.apk
+          APK=$(ls app/build/outputs/apk/release/*.apk 2>/dev/null | head -1 || true)
+          [ -z "$APK" ] && APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+          cp "$APK" Threshold.apk
           gh release delete latest --cleanup-tag --yes || true
           gh release create latest Threshold.apk --target "${{ github.sha }}" --latest \
             --title "Threshold build ${{ github.run_number }}" \

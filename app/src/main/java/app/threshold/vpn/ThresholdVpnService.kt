@@ -1,6 +1,8 @@
 package app.threshold.vpn
 
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import app.threshold.core.XrayConfig
@@ -31,6 +33,8 @@ class ThresholdVpnService : VpnService() {
 
     private fun start(s: Server) {
         State.error.value = null
+        runCatching { engine.stop() }   // switching servers while connected
+        tun?.close(); tun = null
         try {
             tun = Builder().setSession("Threshold").setMtu(Store(this).mtu)
                 .addAddress("172.19.0.1", 30).addRoute("0.0.0.0", 0).addDnsServer("1.1.1.1")
@@ -41,6 +45,9 @@ class ThresholdVpnService : VpnService() {
             State.since.value = System.currentTimeMillis()
             State.measure = { engine.measureDelay("https://www.gstatic.com/generate_204") }
             State.connected.value = true
+            val n = Notifier.vpn(this, s.name, State.since.value)
+            if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            else startForeground(1, n)
         } catch (e: Throwable) {
             State.error.value = (e.cause ?: e).let { it.message ?: it.javaClass.simpleName }
             stop()
@@ -51,6 +58,7 @@ class ThresholdVpnService : VpnService() {
         runCatching { engine.stop() }
         tun?.close(); tun = null
         State.measure = null
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         State.connected.value = false
         stopSelf()
     }

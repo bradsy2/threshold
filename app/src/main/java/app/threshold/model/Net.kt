@@ -7,7 +7,7 @@ import java.net.Socket
 import java.net.URL
 
 object Net {
-    class Fetched(val title: String?, val servers: List<Server>, val used: Long, val total: Long, val expire: Long, val intervalH: Int, val announce: String?)
+    class Fetched(val title: String?, val servers: List<Server>, val used: Long, val total: Long, val expire: Long, val intervalH: Int, val announce: String?, val hint: String?)
 
     /** Downloads a subscription and reads provider headers: profile-title, subscription-userinfo, profile-update-interval. Call off the main thread. */
     fun fetch(url: String, ua: String = "Threshold/0.1", extra: Map<String, String> = emptyMap()): Fetched {
@@ -27,9 +27,10 @@ object Net {
             val announce = c.getHeaderField("announce")?.let {
                 if (it.startsWith("base64:")) String(Base64.decode(it.removePrefix("base64:"), Base64.DEFAULT)) else it
             }
+            val hint = if (body.contains("proxies:")) "Провайдер отдал формат Clash. Смените User-Agent на v2rayNG" else null
             return Fetched(title, LinkParser.parseAll(body),
                 (info["upload"] ?: 0L) + (info["download"] ?: 0L), info["total"] ?: 0L, info["expire"] ?: 0L,
-                c.getHeaderField("profile-update-interval")?.toIntOrNull() ?: 24, announce)
+                c.getHeaderField("profile-update-interval")?.toIntOrNull() ?: 24, announce, hint)
         } finally { c.disconnect() }
     }
 

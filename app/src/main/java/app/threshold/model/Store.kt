@@ -30,6 +30,15 @@ class Store(ctx: Context) {
         get() = p.getString("ua", "Threshold/0.1")!!
         set(v) { p.edit().putString("ua", v.ifBlank { "Threshold/0.1" }).apply() }
 
+    /** Stable id of the chosen server (survives subscription refreshes and restarts). */
+    var selectedId: String?
+        get() = p.getString("selid", null)
+        set(v) { p.edit().putString("selid", v).apply() }
+
+    var lastServer: String?
+        get() = p.getString("last", null)
+        set(v) { p.edit().putString("last", v).apply() }
+
     var theme: Int
         get() = p.getInt("theme", 1)
         set(v) { p.edit().putInt("theme", v).apply() }
