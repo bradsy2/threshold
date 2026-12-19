@@ -8,7 +8,7 @@ import org.json.JSONObject
 object XrayConfig {
     const val SOCKS_PORT = 10808
 
-    fun build(s: Server, dns: String = "1.1.1.1"): String {
+    fun build(s: Server, dns: String = "1.1.1.1", fragment: Boolean = false, mtu: Int = 1500): String {
         val p = s.params
         val net = p["type"] ?: "tcp"
         val sec = p["security"] ?: "none"
@@ -40,17 +40,21 @@ object XrayConfig {
             else -> out.put("protocol", "shadowsocks").put("settings", JSONObject().put("servers",
                 JSONArray().put(server.put("method", p["method"] ?: "aes-256-gcm").put("password", s.secret))))
         }
+        if (fragment) stream.put("sockopt", JSONObject().put("dialerProxy", "fragment"))
         if (s.proto != "ss") out.put("streamSettings", stream)
 
         val inbound = JSONObject().put("tag", "tun").put("protocol", "tun")
-            .put("settings", JSONObject().put("name", "xray0").put("MTU", 1500).put("userLevel", 0))
+            .put("settings", JSONObject().put("name", "xray0").put("MTU", mtu).put("userLevel", 0))
             .put("sniffing", JSONObject().put("enabled", true)
                 .put("destOverride", JSONArray().put("http").put("tls").put("quic")))
         return JSONObject()
             .put("log", JSONObject().put("loglevel", "warning"))
             .put("dns", JSONObject().put("servers", JSONArray().put(dns)))
             .put("inbounds", JSONArray().put(inbound))
-            .put("outbounds", JSONArray().put(out).put(JSONObject().put("tag", "direct").put("protocol", "freedom")))
+            .put("outbounds", JSONArray().put(out).put(JSONObject().put("tag", "direct").put("protocol", "freedom")).also {
+                if (fragment) it.put(JSONObject().put("tag", "fragment").put("protocol", "freedom").put("settings",
+                    JSONObject().put("fragment", JSONObject().put("packets", "tlshello").put("length", "100-200").put("interval", "10-20"))))
+            })
             .toString()
     }
 }

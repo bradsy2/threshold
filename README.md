@@ -37,3 +37,8 @@ Not done: routing modes («Мимо РФ», «Заблокированное») 
 CI downloads `libv2ray.aar` (2dust/AndroidLibXrayLite, the same core as v2rayNG) into `app/libs`. `XrayEngine` calls it by reflection, so any version compiles.
 The VPN service hands Xray the TUN descriptor; the config uses Xray's built-in `tun` inbound (no separate tun2socks).
 If connecting fails, the error text on the main screen names the missing method or the Xray config error.
+
+## Updates and platforms
+- Debug builds are signed with the fixed key `app/threshold.keystore` (password `threshold`), so every new APK installs over the previous one. versionCode follows the GitHub run number.
+- Android TV: leanback launcher entry and banner, D-pad focus ring, QR button hidden when there is no camera.
+- Apple platforms (iOS, macOS, tvOS) need a separate SwiftUI + NetworkExtension project and an Apple Developer account; not included.

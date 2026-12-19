@@ -48,6 +48,11 @@ class XrayEngine(private val context: Context) : Engine {
         controller = null
     }
 
+    override fun measureDelay(url: String): Long {
+        val c = controller ?: return -1L
+        return (call(c, c.javaClass, "measureDelay", url) as Number).toLong()
+    }
+
     /** Calls a public method by name; extra trailing arguments are dropped if the method takes fewer. */
     private fun call(owner: Any?, type: Class<*>, name: String, vararg args: Any?): Any? {
         val ms = type.methods.filter { it.name == name }

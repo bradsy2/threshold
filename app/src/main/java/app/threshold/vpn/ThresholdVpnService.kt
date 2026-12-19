@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 object State {
     val connected = MutableStateFlow(false)
     val error = MutableStateFlow<String?>(null)
+    val since = MutableStateFlow(0L)
+    @Volatile var measure: (() -> Long)? = null
 }
 
 class ThresholdVpnService : VpnService() {
@@ -30,12 +32,14 @@ class ThresholdVpnService : VpnService() {
     private fun start(s: Server) {
         State.error.value = null
         try {
-            tun = Builder().setSession("Threshold").setMtu(1500)
+            tun = Builder().setSession("Threshold").setMtu(Store(this).mtu)
                 .addAddress("172.19.0.1", 30).addRoute("0.0.0.0", 0).addDnsServer("1.1.1.1")
                 .addDisallowedApplication(packageName) // keeps the core's own traffic out of the tunnel
                 .also { b -> Store(this).bypass.forEach { runCatching { b.addDisallowedApplication(it) } } } // split tunneling
                 .establish() ?: error("VPN permission was not granted")
-            engine.start(XrayConfig.build(s), tun!!.dup().detachFd(), ::protect)
+            engine.start(XrayConfig.build(s, fragment = Store(this).fragment, mtu = Store(this).mtu), tun!!.dup().detachFd(), ::protect)
+            State.since.value = System.currentTimeMillis()
+            State.measure = { engine.measureDelay("https://www.gstatic.com/generate_204") }
             State.connected.value = true
         } catch (e: Throwable) {
             State.error.value = (e.cause ?: e).let { it.message ?: it.javaClass.simpleName }
@@ -46,6 +50,7 @@ class ThresholdVpnService : VpnService() {
     private fun stop() {
         runCatching { engine.stop() }
         tun?.close(); tun = null
+        State.measure = null
         State.connected.value = false
         stopSelf()
     }

@@ -5,4 +5,7 @@ interface Engine {
     /** [tunFd] is the TUN descriptor from VpnService; [protect] keeps the core's own sockets out of the tunnel. */
     fun start(configJson: String, tunFd: Int, protect: (Int) -> Boolean)
     fun stop()
+
+    /** Real round-trip time through the tunnel in ms, or -1 if unsupported. */
+    fun measureDelay(url: String): Long = -1L
 }

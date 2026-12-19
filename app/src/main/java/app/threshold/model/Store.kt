@@ -30,6 +30,18 @@ class Store(ctx: Context) {
         get() = p.getString("ua", "Threshold/0.1")!!
         set(v) { p.edit().putString("ua", v.ifBlank { "Threshold/0.1" }).apply() }
 
+    var theme: Int
+        get() = p.getInt("theme", 1)
+        set(v) { p.edit().putInt("theme", v).apply() }
+
+    var fragment: Boolean
+        get() = p.getBoolean("frag", false)
+        set(v) { p.edit().putBoolean("frag", v).apply() }
+
+    var mtu: Int
+        get() = p.getInt("mtu", 1500)
+        set(v) { p.edit().putInt("mtu", v).apply() }
+
     /** Package names that bypass the VPN (split tunneling). */
     var bypass: Set<String>
         get() = p.getStringSet("bypass", emptySet())!!

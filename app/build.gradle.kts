@@ -9,10 +9,20 @@ android {
     defaultConfig {
         applicationId = "app.threshold"
         minSdk = 26; targetSdk = 35
-        versionCode = 1; versionName = "0.1"
+        versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt(); versionName = "0.1"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     buildFeatures { compose = true }
+    signingConfigs {
+        create("shared") {
+            storeFile = file("threshold.keystore")
+            storeType = "pkcs12"
+            storePassword = "threshold"
+            keyAlias = "threshold"
+            keyPassword = "threshold"
+        }
+    }
+    buildTypes { getByName("debug") { signingConfig = signingConfigs.getByName("shared") } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     packaging { jniLibs { useLegacyPackaging = true } }
