@@ -7,13 +7,14 @@ import java.net.Socket
 import java.net.URL
 
 object Net {
-    class Fetched(val title: String?, val servers: List<Server>, val used: Long, val total: Long, val expire: Long, val intervalH: Int)
+    class Fetched(val title: String?, val servers: List<Server>, val used: Long, val total: Long, val expire: Long, val intervalH: Int, val announce: String?)
 
     /** Downloads a subscription and reads provider headers: profile-title, subscription-userinfo, profile-update-interval. Call off the main thread. */
-    fun fetch(url: String, ua: String = "Threshold/0.1"): Fetched {
+    fun fetch(url: String, ua: String = "Threshold/0.1", extra: Map<String, String> = emptyMap()): Fetched {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 10_000; c.readTimeout = 15_000
         c.setRequestProperty("User-Agent", ua)
+        extra.forEach { (k, v) -> c.setRequestProperty(k, v) }
         try {
             val body = c.inputStream.bufferedReader().readText()
             val info = (c.getHeaderField("subscription-userinfo") ?: "").split(';').mapNotNull {
@@ -23,9 +24,12 @@ object Net {
             val title = c.getHeaderField("profile-title")?.let {
                 if (it.startsWith("base64:")) String(Base64.decode(it.removePrefix("base64:"), Base64.DEFAULT)) else it
             }
+            val announce = c.getHeaderField("announce")?.let {
+                if (it.startsWith("base64:")) String(Base64.decode(it.removePrefix("base64:"), Base64.DEFAULT)) else it
+            }
             return Fetched(title, LinkParser.parseAll(body),
                 (info["upload"] ?: 0L) + (info["download"] ?: 0L), info["total"] ?: 0L, info["expire"] ?: 0L,
-                c.getHeaderField("profile-update-interval")?.toIntOrNull() ?: 24)
+                c.getHeaderField("profile-update-interval")?.toIntOrNull() ?: 24, announce)
         } finally { c.disconnect() }
     }
 

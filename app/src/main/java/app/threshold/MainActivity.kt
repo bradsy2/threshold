@@ -3,6 +3,8 @@ package app.threshold
 import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import android.net.VpnService
 import android.os.Bundle
 import android.widget.Toast
@@ -49,6 +51,7 @@ import app.threshold.vpn.ThresholdVpnService
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.delay
+import java.security.MessageDigest
 import java.text.DateFormat
 import java.util.Date
 
@@ -338,10 +341,14 @@ class MainActivity : ComponentActivity() {
             onDismissRequest = { showUa = false },
             title = { Text("User-Agent подписки") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Некоторые провайдеры отдают подписку только известным клиентам. Укажите значение из инструкции провайдера.",
                         fontSize = 13.sp, color = Mu)
                     OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true)
+                    Text("Быстрый выбор:", color = Mu, fontSize = 12.sp)
+                    listOf("Happ/2.7.0/Android", "v2rayNG/1.10.20", "v2raytun/android", "INCY/1.0 (Android)", "Streisand").forEach { p ->
+                        Btn(p, { text = p }, Modifier.fillMaxWidth())
+                    }
                 }
             },
             confirmButton = {
@@ -354,6 +361,15 @@ class MainActivity : ComponentActivity() {
     }
 
     // ---------- Logic ----------
+
+    /** Device headers that Happ-style panels use for device limits. */
+    private fun deviceHeaders(): Map<String, String> {
+        val id = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: "threshold"
+        val hwid = MessageDigest.getInstance("SHA-256").digest("threshold:$id".toByteArray())
+            .joinToString("") { "%02x".format(it) }.take(32)
+        return mapOf("x-hwid" to hwid, "x-device-os" to "Android",
+            "x-ver-os" to Build.VERSION.RELEASE, "x-device-model" to Build.MODEL)
+    }
 
     private fun toast(t: String) = runOnUiThread { Toast.makeText(this, t, Toast.LENGTH_SHORT).show() }
 
@@ -376,12 +392,15 @@ class MainActivity : ComponentActivity() {
 
     private fun addSub(url: String) = Thread {
         try {
-            val r = Net.fetch(url, store.userAgent)
+            val r = Net.fetch(url, store.userAgent, deviceHeaders())
             runOnUiThread {
                 upsert(Sub(url, r.title ?: Uri.parse(url).host ?: "Подписка", r.used, r.total, r.expire,
                     r.intervalH, System.currentTimeMillis(), r.servers.map { it.raw }))
             }
-            toast("Подписка обновлена: ${r.servers.size}")
+            val stub = r.servers.isEmpty() || r.servers.all { it.host == "0.0.0.0" || it.host == "127.0.0.1" }
+            if (stub) toast("Провайдер не принял клиент («${r.servers.firstOrNull()?.name ?: "пусто"}»). Смените User-Agent в настройках")
+            else toast("Подписка обновлена: ${r.servers.size}")
+            r.announce?.let { toast(it) }
         } catch (e: Exception) { toast("Подписка: ${e.message}") }
     }.start()
 
