@@ -5,27 +5,86 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Xray-core config: TUN inbound, selected server as outbound.
+ * Xray-core config: TUN inbound (+ local SOCKS inbound for in-app checks), selected server as outbound.
  * Protocols: VLESS, VMess, Trojan, Shadowsocks, SOCKS, WireGuard, Hysteria2 (experimental), full JSON configs.
- * Security: TLS, Reality. Transports: tcp, ws, grpc, httpupgrade, xhttp.
+ * Security: TLS, Reality. Transports: tcp, ws, grpc, httpupgrade, xhttp, kcp, h2.
+ * Extras: two-server chain (multihop), TLS fragmentation, basic ad/tracker blocking, traffic stats.
  */
 object XrayConfig {
+    class Opts(val fragment: Boolean = false, val mtu: Int = 1500, val adblock: Boolean = false,
+               val hop: Server? = null, val socksPort: Int = 0)
+
+    private val ADS = listOf("doubleclick.net", "googlesyndication.com", "googleadservices.com", "adservice.google.com",
+        "google-analytics.com", "googletagmanager.com", "googletagservices.com", "adnxs.com", "adsrvr.org", "taboola.com",
+        "outbrain.com", "criteo.com", "criteo.net", "scorecardresearch.com", "amazon-adsystem.com", "moatads.com",
+        "adcolony.com", "applovin.com", "unityads.unity3d.com", "inmobi.com", "mopub.com", "chartboost.com", "vungle.com",
+        "ironsrc.com", "supersonicads.com", "pubmatic.com", "rubiconproject.com", "openx.net", "advertising.com",
+        "an.yandex.ru", "mc.yandex.ru", "adfox.ru", "hotjar.com", "mixpanel.com", "app-measurement.com", "flurry.com")
+
     private fun tunInbound(mtu: Int) = JSONObject().put("tag", "tun").put("protocol", "tun")
         .put("settings", JSONObject().put("name", "xray0").put("MTU", mtu).put("userLevel", 0))
-        .put("sniffing", JSONObject().put("enabled", true)
-            .put("destOverride", JSONArray().put("http").put("tls").put("quic")))
+        .put("sniffing", JSONObject().put("enabled", true).put("destOverride", JSONArray().put("http").put("tls").put("quic")))
 
-    private fun fromJson(raw: String, mtu: Int): String {
-        val o = JSONObject(raw)
-        o.put("inbounds", JSONArray().put(tunInbound(mtu)))
-        if (!o.has("log")) o.put("log", JSONObject().put("loglevel", "warning"))
-        if (raw.contains("geosite:") || raw.contains("geoip:")) o.remove("routing") // geo data files are not bundled
-        return o.toString()
+    private fun socksInbound(port: Int) = JSONObject().put("tag", "socks-in").put("listen", "127.0.0.1").put("port", port)
+        .put("protocol", "socks").put("settings", JSONObject().put("auth", "noauth").put("udp", false))
+
+    private fun policy() = JSONObject()
+        .put("levels", JSONObject().put("0", JSONObject()
+            .put("handshake", 4).put("connIdle", 300).put("uplinkOnly", 1).put("downlinkOnly", 1).put("bufferSize", 4)))
+        .put("system", JSONObject().put("statsOutboundUplink", true).put("statsOutboundDownlink", true))
+
+    private fun setDialer(out: JSONObject, tag: String) {
+        val st = out.optJSONObject("streamSettings") ?: JSONObject().also { out.put("streamSettings", it) }
+        st.put("sockopt", JSONObject().put("dialerProxy", tag))
     }
 
-    fun build(s: Server, dns: String = "1.1.1.1", fragment: Boolean = false, mtu: Int = 1500): String {
+    private fun fromJson(raw: String, o: Opts): String {
+        val cfg = JSONObject(raw)
+        val inb = JSONArray().put(tunInbound(o.mtu))
+        if (o.socksPort > 0) inb.put(socksInbound(o.socksPort))
+        cfg.put("inbounds", inb)
+        if (!cfg.has("log")) cfg.put("log", JSONObject().put("loglevel", "warning"))
+        cfg.put("stats", JSONObject())
+        val pol = cfg.optJSONObject("policy") ?: JSONObject().also { cfg.put("policy", it) }
+        val sys = pol.optJSONObject("system") ?: JSONObject().also { pol.put("system", it) }
+        sys.put("statsOutboundUplink", true).put("statsOutboundDownlink", true)
+        if (raw.contains("geosite:") || raw.contains("geoip:")) cfg.remove("routing") // geo data files are not bundled
+        return cfg.toString()
+    }
+
+    fun build(s: Server, o: Opts = Opts(), dns: String = "1.1.1.1"): String {
         if (s.proto == "tuic") throw IllegalStateException("TUIC не поддерживается ядром Xray")
-        if (s.proto == "json") return fromJson(s.raw, mtu)
+        if (s.proto == "json") return fromJson(s.raw, o)
+        val outs = JSONArray()
+        val out = outbound(s, "proxy")
+        val hop = o.hop
+        if (hop != null && hop.raw != s.raw && hop.proto != "json" && hop.proto != "tuic") {
+            setDialer(out, "entry")                       // exit server is reached through the entry server
+            outs.put(out).put(outbound(hop, "entry"))
+        } else {
+            if (o.fragment) setDialer(out, "fragment")
+            outs.put(out)
+        }
+        outs.put(JSONObject().put("tag", "direct").put("protocol", "freedom"))
+        if (o.fragment) outs.put(JSONObject().put("tag", "fragment").put("protocol", "freedom").put("settings",
+            JSONObject().put("fragment", JSONObject().put("packets", "tlshello").put("length", "100-200").put("interval", "10-20"))))
+        if (o.adblock) outs.put(JSONObject().put("tag", "block").put("protocol", "blackhole"))
+
+        val inb = JSONArray().put(tunInbound(o.mtu))
+        if (o.socksPort > 0) inb.put(socksInbound(o.socksPort))
+        val cfg = JSONObject()
+            .put("log", JSONObject().put("loglevel", "warning"))
+            .put("stats", JSONObject())
+            .put("dns", JSONObject().put("servers", JSONArray().put(dns)))
+            .put("policy", policy())
+            .put("inbounds", inb)
+            .put("outbounds", outs)
+        if (o.adblock) cfg.put("routing", JSONObject().put("domainStrategy", "AsIs").put("rules", JSONArray().put(
+            JSONObject().put("type", "field").put("domain", JSONArray(ADS.map { "domain:$it" })).put("outboundTag", "block"))))
+        return cfg.toString()
+    }
+
+    private fun outbound(s: Server, tag: String): JSONObject {
         val p = s.params
         fun opt(k: String) = p[k]?.takeIf { it.isNotEmpty() }
         val net = (opt("type") ?: "tcp").let { if (it == "splithttp") "xhttp" else it }
@@ -65,7 +124,7 @@ object XrayConfig {
         }
 
         val srv = JSONObject().put("address", s.host).put("port", s.port)
-        val out = JSONObject().put("tag", "proxy")
+        val out = JSONObject().put("tag", tag)
         when (s.proto) {
             "vless" -> out.put("protocol", "vless").put("settings", JSONObject().put("vnext", JSONArray().put(
                 srv.put("users", JSONArray().put(JSONObject().put("id", s.secret)
@@ -97,19 +156,7 @@ object XrayConfig {
             else -> out.put("protocol", "shadowsocks").put("settings", JSONObject().put("servers",
                 JSONArray().put(srv.put("method", opt("method") ?: "aes-256-gcm").put("password", s.secret))))
         }
-        if (fragment) stream.put("sockopt", JSONObject().put("dialerProxy", "fragment"))
         if (s.proto in listOf("vless", "vmess", "trojan")) out.put("streamSettings", stream)
-
-        val outbounds = JSONArray().put(out).put(JSONObject().put("tag", "direct").put("protocol", "freedom"))
-        if (fragment) outbounds.put(JSONObject().put("tag", "fragment").put("protocol", "freedom").put("settings",
-            JSONObject().put("fragment", JSONObject().put("packets", "tlshello").put("length", "100-200").put("interval", "10-20"))))
-        return JSONObject()
-            .put("log", JSONObject().put("loglevel", "warning"))
-            .put("dns", JSONObject().put("servers", JSONArray().put(dns)))
-            .put("policy", JSONObject().put("levels", JSONObject().put("0", JSONObject()
-                .put("handshake", 4).put("connIdle", 300).put("uplinkOnly", 1).put("downlinkOnly", 1).put("bufferSize", 4))))
-            .put("inbounds", JSONArray().put(tunInbound(mtu)))
-            .put("outbounds", outbounds)
-            .toString()
+        return out
     }
 }

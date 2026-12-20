@@ -13,29 +13,49 @@ import android.os.Build
 import app.threshold.MainActivity
 import app.threshold.R
 
+fun fmtSpeed(b: Long): String = when {
+    b >= 1_048_576 -> "%.1f МБ/с".format(b / 1_048_576.0)
+    b >= 1024 -> "%.0f КБ/с".format(b / 1024.0)
+    else -> "$b Б/с"
+}
+
 object Notifier {
     private const val CH_VPN = "vpn"
     private const val CH_ALERTS = "alerts"
+    private const val CH_WATCH = "watch"
 
     private fun channels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH_VPN, "Статус VPN", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel(CH_ALERTS, "Подписка", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CH_WATCH, "Мониторинг сети", NotificationManager.IMPORTANCE_MIN))
     }
 
     private fun openApp(ctx: Context) =
         PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
 
-    /** Ongoing notification with a live timer and a Disconnect button. */
-    fun vpn(ctx: Context, server: String, since: Long): Notification {
+    private fun action(ctx: Context, code: Int, act: String, label: String): Notification.Action =
+        Notification.Action.Builder(null as Icon?, label, PendingIntent.getService(ctx, code,
+            Intent(ctx, ThresholdVpnService::class.java).setAction(act), PendingIntent.FLAG_IMMUTABLE)).build()
+
+    /** Ongoing notification: server name, live timer and speed, Disconnect and Next-server actions. */
+    fun vpn(ctx: Context, server: String, since: Long, sub: String = ""): Notification {
         channels(ctx)
-        val stop = PendingIntent.getService(ctx, 1,
-            Intent(ctx, ThresholdVpnService::class.java).setAction(ThresholdVpnService.ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Builder(ctx, CH_VPN).setSmallIcon(R.drawable.ic_stat_vpn)
+        val b = Notification.Builder(ctx, CH_VPN).setSmallIcon(R.drawable.ic_stat_vpn)
             .setLargeIcon(Icon.createWithResource(ctx, R.drawable.logo))
             .setContentTitle(server).setContentText("Подключено")
             .setContentIntent(openApp(ctx)).setOngoing(true).setShowWhen(true).setWhen(since).setUsesChronometer(true)
-            .addAction(Notification.Action.Builder(null as Icon?, "Отключить", stop).build()).build()
+            .addAction(action(ctx, 1, ThresholdVpnService.ACTION_STOP, "Отключить"))
+            .addAction(action(ctx, 2, ThresholdVpnService.ACTION_NEXT, "Следующий"))
+        if (sub.isNotEmpty()) b.setSubText(sub)
+        return b.build()
+    }
+
+    fun watch(ctx: Context): Notification {
+        channels(ctx)
+        return Notification.Builder(ctx, CH_WATCH).setSmallIcon(R.drawable.ic_stat_vpn)
+            .setContentTitle("Threshold: автоподключение").setContentText("Слежу за сетью по вашим правилам")
+            .setContentIntent(openApp(ctx)).setOngoing(true).build()
     }
 
     fun alert(ctx: Context, id: Int, title: String, text: String) {

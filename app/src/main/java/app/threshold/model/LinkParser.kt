@@ -170,3 +170,6 @@ object LinkParser {
         String(Base64.decode(s.trim().replace('-', '+').replace('_', '/'), Base64.DEFAULT))
     } catch (e: Exception) { null }
 }
+
+/** Stable identity of a server: survives subscription refreshes that change the raw link. */
+fun Server.stableId() = "$proto|$host|$port|$name"

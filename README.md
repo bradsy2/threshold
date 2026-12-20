@@ -61,3 +61,9 @@ If connecting fails, the error text on the main screen names the missing method 
 ## Cyberpunk look
 - Neon palettes (4 accents, dark and light), cut-corner panels, monospace type, glow, CRT scanlines, rotating HUD ring while connected.
 - Home screen wallpaper: drawn presets (synthwave, city), or your own photo (copied into app storage, EXIF-rotated), dimming slider.
+
+## Home, smart features, Material 3
+- UI built from Material 3 components (NavigationBar, ModalBottomSheet, FilterChip, SegmentedButton, ListItem, Cards) in a neon cyberpunk scheme; Material You accent on Android 12+.
+- Home: favourites quick switch + full list sheet, live speed graph (Xray stats), IP / DNS / IPv6 indicators and "bypass active" status, split tunneling (all / except / only), Games and Streaming profiles, speed test with and without VPN, IP check.
+- Smart: auto-connect rules (Wi-Fi, mobile, network restored, app launch), soft kill switch (watchdog, traffic blocked while the core reconnects) and a link to system Always-on VPN with lockdown (hard), multihop, autoselect by ping, ad/tracker blocking.
+- Traffic: big remaining value, forecast, daily usage bars, low-traffic alerts, connection history, export and QR sharing, home-screen widget, notification actions (Disconnect, Next server).

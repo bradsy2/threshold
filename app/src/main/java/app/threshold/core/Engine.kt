@@ -8,4 +8,7 @@ interface Engine {
 
     /** Real round-trip time through the tunnel in ms, or -1 if unsupported. */
     fun measureDelay(url: String): Long = -1L
+
+    /** Bytes counted for the outbound [tag] since the previous query (direction: "uplink" or "downlink"). */
+    fun queryStats(tag: String, direction: String): Long = 0L
 }
