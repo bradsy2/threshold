@@ -1,6 +1,23 @@
 package app.threshold
 
 import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -67,21 +84,54 @@ import java.util.Date
 
 private class Pal(
     val dark: Boolean, val bg: Color, val bg2: Color, val sf: Color, val tx: Color, val mu: Color,
-    val ac: Color, val acHi: Color, val onAc: Color, val ln: Color, val bad: Color, val good: Color, val warn: Color,
+    val ac: Color, val acHi: Color, val ac2: Color, val onAc: Color, val ln: Color,
+    val bad: Color, val good: Color, val warn: Color,
 )
 
-private val DarkPal = Pal(true, Color(0xFF06040D), Color(0xFF1B0A3A), Color(0xFF110B22), Color(0xFFF4EFFF), Color(0xFFA99DD8),
-    Color(0xFFA23BFF), Color(0xFFC77DFF), Color.White, Color(0xFF3A2570), Color(0xFFFF6B8B), Color(0xFF4DF0B0), Color(0xFFFFC857))
-private val LightPal = Pal(false, Color(0xFFF8F5FF), Color(0xFFE9DBFF), Color.White, Color(0xFF1A1033), Color(0xFF6B5E96),
-    Color(0xFF7A1FFF), Color(0xFF7A1FFF), Color.White, Color(0xFFD9CBF7), Color(0xFFD6335A), Color(0xFF0E9F6E), Color(0xFFC98A12))
-private val LocalPal = staticCompositionLocalOf { DarkPal }
+/** Neon accent presets: primary colour to secondary glow colour. */
+private val Accents = listOf(
+    "Фиолет" to (Color(0xFFB026FF) to Color(0xFF00F0FF)),
+    "Циан" to (Color(0xFF00E5FF) to Color(0xFFFF2BD6)),
+    "Маджента" to (Color(0xFFFF2BD6) to Color(0xFF00F0FF)),
+    "Жёлтый" to (Color(0xFFFCEE0A) to Color(0xFFFF2BD6)),
+)
+
+private fun palette(dark: Boolean, accent: Int): Pal {
+    val (a, a2) = Accents[accent.coerceIn(0, Accents.lastIndex)].second
+    return if (dark) Pal(true, Color(0xFF04050C), lerp(Color(0xFF04050C), a, 0.18f), Color(0xFF0A0C1A),
+        Color(0xFFEAF6FF), Color(0xFF8E9BC4), a, lerp(a, Color.White, 0.3f), a2,
+        if (accent == 3) Color.Black else Color.White, lerp(Color(0xFF1B2040), a, 0.5f),
+        Color(0xFFFF3B6B), Color(0xFF39FFB0), Color(0xFFFFD166))
+    else Pal(false, Color(0xFFF3F5FF), lerp(Color(0xFFF3F5FF), a, 0.2f), Color.White,
+        Color(0xFF0B0D1A), Color(0xFF59608A), lerp(a, Color.Black, 0.3f), lerp(a, Color.Black, 0.3f),
+        lerp(a2, Color.Black, 0.2f), Color.White, lerp(Color(0xFFD5DAF2), a, 0.35f),
+        Color(0xFFD6254F), Color(0xFF0E9F6E), Color(0xFFC98A12))
+}
+
+private val LocalPal = staticCompositionLocalOf { palette(true, 0) }
 private val P: Pal @Composable get() = LocalPal.current
+private val Cut = CutCornerShape(topStart = 14.dp, topEnd = 0.dp, bottomEnd = 14.dp, bottomStart = 0.dp)
+private val CutS = CutCornerShape(topStart = 8.dp, topEnd = 0.dp, bottomEnd = 8.dp, bottomStart = 0.dp)
 
 private fun scheme(p: Pal) = if (p.dark)
     darkColorScheme(primary = p.ac, onPrimary = p.onAc, background = p.bg, onBackground = p.tx, surface = p.sf, onSurface = p.tx,
         onSurfaceVariant = p.mu, outline = p.ln, error = p.bad, surfaceContainerHigh = p.sf)
 else lightColorScheme(primary = p.ac, onPrimary = p.onAc, background = p.bg, onBackground = p.tx, surface = p.sf, onSurface = p.tx,
     onSurfaceVariant = p.mu, outline = p.ln, error = p.bad, surfaceContainerHigh = p.sf)
+
+private fun monoTypography(): Typography {
+    val b = Typography(); val m = FontFamily.Monospace
+    return Typography(
+        displayLarge = b.displayLarge.copy(fontFamily = m), displayMedium = b.displayMedium.copy(fontFamily = m),
+        displaySmall = b.displaySmall.copy(fontFamily = m), headlineLarge = b.headlineLarge.copy(fontFamily = m),
+        headlineMedium = b.headlineMedium.copy(fontFamily = m), headlineSmall = b.headlineSmall.copy(fontFamily = m),
+        titleLarge = b.titleLarge.copy(fontFamily = m), titleMedium = b.titleMedium.copy(fontFamily = m),
+        titleSmall = b.titleSmall.copy(fontFamily = m), bodyLarge = b.bodyLarge.copy(fontFamily = m),
+        bodyMedium = b.bodyMedium.copy(fontFamily = m), bodySmall = b.bodySmall.copy(fontFamily = m),
+        labelLarge = b.labelLarge.copy(fontFamily = m), labelMedium = b.labelMedium.copy(fontFamily = m),
+        labelSmall = b.labelSmall.copy(fontFamily = m),
+    )
+}
 
 /** Visible focus ring for D-pad / remote control navigation (Android TV). */
 @Composable
@@ -102,6 +152,10 @@ class MainActivity : ComponentActivity() {
     private var frag by mutableStateOf(false)
     private var mtuV by mutableIntStateOf(1500)
     private var themeV by mutableIntStateOf(1)
+    private var accentV by mutableIntStateOf(0)
+    private var wallMode by mutableIntStateOf(2)
+    private var wallDim by mutableIntStateOf(35)
+    private var wallBmp by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
     private var homePing by mutableStateOf<Int?>(null)
     private var pinging by mutableStateOf(false)
     private var refreshing by mutableStateOf(false)
@@ -112,6 +166,7 @@ class MainActivity : ComponentActivity() {
     }
     private val scanner = registerForActivityResult(ScanContract()) { r -> r.contents?.let(::addFrom) }
     private val notifPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private val pickImage = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(::saveWallpaper) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -123,19 +178,23 @@ class MainActivity : ComponentActivity() {
         frag = store.fragment
         mtuV = store.mtu
         themeV = store.theme
+        accentV = store.accent
+        wallMode = store.wallMode
+        wallDim = store.wallDim
+        loadWallpaper()
         if (savedInstanceState == null) intent?.data?.toString()?.let(::addFrom)
         val now = System.currentTimeMillis()
         subs.filter { it.url.isNotEmpty() && now - it.updated > it.intervalH * 3_600_000L }.forEach { addSub(it.url) }
         setContent {
             val dark = when (themeV) { 1 -> true; 2 -> false; else -> isSystemInDarkTheme() }
-            val pal = if (dark) DarkPal else LightPal
+            val pal = palette(dark, accentV)
             val view = LocalView.current
             SideEffect {
                 val c = WindowCompat.getInsetsController((view.context as Activity).window, view)
                 c.isAppearanceLightStatusBars = !dark
                 c.isAppearanceLightNavigationBars = !dark
             }
-            CompositionLocalProvider(LocalPal provides pal) { MaterialTheme(colorScheme = scheme(pal)) { Root() } }
+            CompositionLocalProvider(LocalPal provides pal) { MaterialTheme(colorScheme = scheme(pal), typography = remember { monoTypography() }) { Root() } }
         }
     }
 
@@ -150,19 +209,105 @@ class MainActivity : ComponentActivity() {
     private fun Root() {
         val p = P
         var tab by rememberSaveable { mutableIntStateOf(0) }
-        Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(p.bg2, p.bg))).statusBarsPadding()) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                Box(Modifier.widthIn(max = 600.dp).fillMaxHeight()) { when (tab) {
-                    0 -> Home { tab = 1 }
-                    1 -> Servers { tab = 2 }
-                    2 -> AddScreen { tab = 1 }
-                    else -> SettingsScreen()
-                } }
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(p.bg2, p.bg)))) {
+            if (tab == 0) Wallpaper()
+            Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                    Box(Modifier.widthIn(max = 600.dp).fillMaxHeight()) {
+                        when (tab) {
+                            0 -> Home { tab = 1 }
+                            1 -> Servers { tab = 2 }
+                            2 -> AddScreen { tab = 1 }
+                            else -> SettingsScreen()
+                        }
+                    }
+                }
+                NavBar(tab) { tab = it }
             }
-            NavBar(tab) { tab = it }
+            Scanlines()
         }
         if (showApps) AppsDialog()
         if (showUa) UaDialog()
+    }
+
+    /** CRT scanlines over the whole app; the canvas does not intercept touches. */
+    @Composable
+    private fun Scanlines() {
+        val c = if (P.dark) Color.White.copy(alpha = 0.035f) else Color.Black.copy(alpha = 0.03f)
+        Canvas(Modifier.fillMaxSize()) {
+            var y = 0f
+            val step = 4.dp.toPx()
+            while (y < size.height) { drawLine(c, Offset(0f, y), Offset(size.width, y), 1f); y += step }
+        }
+    }
+
+    @Composable
+    private fun Wallpaper() {
+        val p = P
+        Box(Modifier.fillMaxSize()) {
+            when (wallMode) {
+                1 -> SynthWave()
+                2 -> CityScape()
+                3 -> wallBmp?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+            }
+            Box(Modifier.fillMaxSize().background(p.bg.copy(alpha = wallDim / 100f)))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to p.bg.copy(alpha = 0.9f))))
+        }
+    }
+
+    @Composable
+    private fun SynthWave() {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width; val h = size.height; val hor = h * 0.5f
+            drawRect(Brush.verticalGradient(listOf(Color(0xFF12002B), Color(0xFF5A0A6E), Color(0xFFFF2BD6)), 0f, hor),
+                Offset.Zero, Size(w, hor))
+            drawCircle(Brush.verticalGradient(listOf(Color(0xFFFFE53B), Color(0xFFFF2BD6)), hor - w * 0.28f, hor + w * 0.1f),
+                w * 0.22f, Offset(w / 2, hor - w * 0.06f))
+            drawRect(Color(0xFF07000F), Offset(0f, hor), Size(w, h - hor))
+            var y = hor
+            var step = 6f
+            while (y < h) {
+                drawLine(Color(0xFFB026FF).copy(alpha = 0.7f), Offset(0f, y), Offset(w, y), 2f)
+                y += step; step *= 1.35f
+            }
+            for (i in -10..10) drawLine(Color(0xFFB026FF).copy(alpha = 0.5f),
+                Offset(w / 2 + i * 8f, hor), Offset(w / 2 + i * w * 0.16f, h), 2f)
+        }
+    }
+
+    @Composable
+    private fun CityScape() {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width; val h = size.height; val u = w / 360f
+            drawRect(Brush.verticalGradient(listOf(Color(0xFF05020F), Color(0xFF1B0745), Color(0xFF5B0F73)), 0f, h * 0.85f))
+            drawCircle(Brush.verticalGradient(listOf(Color(0xFFFFD166), Color(0xFFFF2BD6)), h * 0.12f, h * 0.3f),
+                34 * u, Offset(w * 0.72f, h * 0.2f))
+            val neon = listOf(Color(0xFF00F0FF), Color(0xFFFF2BD6), Color(0xFFFCEE0A))
+            listOf(Color(0xFF2A1058), Color(0xFF160834), Color(0xFF080315)).forEachIndexed { li, col ->
+                val rnd = java.util.Random(11L + li)
+                val ground = h * (0.6f + li * 0.1f)
+                var x = -10f * u
+                while (x < w) {
+                    val bw = (28 + rnd.nextInt(56)) * u
+                    val bh = (70 + rnd.nextInt(170)) * u * (1f - li * 0.12f)
+                    val top = ground - bh
+                    drawRect(col, Offset(x, top), Size(bw, h - top))
+                    if (rnd.nextInt(3) == 0) drawRect(neon[rnd.nextInt(3)].copy(alpha = 0.8f), Offset(x, top), Size(bw, 2 * u))
+                    if (li > 0) {
+                        var wy = top + 8 * u
+                        while (wy < ground - 6 * u) {
+                            var wx = x + 5 * u
+                            while (wx < x + bw - 8 * u) {
+                                if (rnd.nextInt(5) == 0) drawRect(neon[rnd.nextInt(3)].copy(alpha = 0.75f), Offset(wx, wy), Size(4 * u, 5 * u))
+                                wx += 9 * u
+                            }
+                            wy += 10 * u
+                        }
+                    }
+                    x += bw + rnd.nextInt(6) * u
+                }
+            }
+        }
     }
 
     @Composable
@@ -170,15 +315,18 @@ class MainActivity : ComponentActivity() {
         val p = P
         val items = listOf("Главная" to Icons.Filled.Home, "Серверы" to Icons.Filled.Menu,
             "Добавить" to Icons.Filled.Add, "Настройки" to Icons.Filled.Settings)
-        Column(Modifier.background(p.sf)) {
-            HorizontalDivider(color = p.ln)
-            Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 4.dp)) {
+        Column(Modifier.background(p.sf.copy(alpha = 0.95f))) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(p.ln))
+            Row(Modifier.fillMaxWidth().navigationBarsPadding()) {
                 items.forEachIndexed { i, (label, icon) ->
                     val c = if (i == sel) p.acHi else p.mu
-                    Column(Modifier.weight(1f).focusGlow(RoundedCornerShape(10.dp), p.acHi).clickable { onSel(i) }.padding(vertical = 6.dp),
+                    Column(Modifier.weight(1f).focusGlow(CutS, p.acHi).clickable { onSel(i) }.padding(bottom = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.fillMaxWidth(0.5f).height(2.dp).background(if (i == sel) p.acHi else Color.Transparent))
+                        Spacer(Modifier.height(6.dp))
                         Icon(icon, null, tint = c, modifier = Modifier.size(22.dp))
-                        Text(label, color = c, fontSize = 12.sp, fontWeight = if (i == sel) FontWeight.Bold else FontWeight.Normal)
+                        Text(label.uppercase(), color = c, fontSize = 10.sp, letterSpacing = 1.sp,
+                            fontWeight = if (i == sel) FontWeight.Bold else FontWeight.Normal)
                     }
                 }
             }
@@ -192,17 +340,21 @@ class MainActivity : ComponentActivity() {
         val err by State.error.collectAsState()
         val since by State.since.collectAsState()
         LaunchedEffect(on) { if (on) { delay(2000); testHomePing() } else homePing = null }
+        val glowCol = if (on) p.good else p.acHi
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
-            Spacer(Modifier.height(20.dp))
-            Image(painterResource(R.drawable.logo), "Threshold",
-                Modifier.size(84.dp).clip(RoundedCornerShape(20.dp)).border(1.dp, p.acHi.copy(alpha = .6f), RoundedCornerShape(20.dp)))
-            Spacer(Modifier.height(12.dp))
-            Text(if (on) "Подключено" else "Не подключено", color = if (on) p.acHi else p.tx, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(14.dp))
+            Text("THRESHOLD // NET.LINK", color = p.acHi, fontSize = 11.sp, letterSpacing = 3.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(10.dp))
+            Image(painterResource(R.drawable.logo), "Threshold", Modifier.size(72.dp).clip(CutS).border(1.dp, p.acHi, CutS))
+            Spacer(Modifier.height(10.dp))
+            Text(if (on) "[ ПОДКЛЮЧЕНО ]" else "[ ОТКЛЮЧЕНО ]", color = if (on) p.good else p.tx, fontSize = 20.sp,
+                fontWeight = FontWeight.Bold, letterSpacing = 2.sp,
+                style = TextStyle(shadow = Shadow(color = glowCol, blurRadius = 22f)))
             ConnTimer(on, since)
             PowerButton(on) { if (on) stopVpn() else connect() }
             PingPill()
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(18.dp))
             err?.let { Text(it, color = p.bad, fontSize = 14.sp); Spacer(Modifier.height(12.dp)) }
             val s = allServers().firstOrNull { it.raw == selected }
             if (s != null) ServerCard(s, false, false, null, goServers, null)
@@ -215,19 +367,29 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Own composable so only the timer recomposes every second, not the whole screen. */
+    @Composable
+    private fun ConnTimer(on: Boolean, since: Long) {
+        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(on) { while (on) { now = System.currentTimeMillis(); delay(1000) } }
+        val secs = if (on && since > 0) ((now - since) / 1000).coerceAtLeast(0) else 0L
+        Text(if (on) "%02d:%02d:%02d".format(secs / 3600, secs / 60 % 60, secs % 60) else "--:--:--", color = P.mu,
+            letterSpacing = 3.sp, modifier = Modifier.height(26.dp))
+    }
+
     @Composable
     private fun PowerButton(on: Boolean, onClick: () -> Unit) {
         val p = P
-        Box(Modifier.size(270.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(280.dp), contentAlignment = Alignment.Center) {
             Box(Modifier.fillMaxSize().background(
-                Brush.radialGradient(listOf(p.acHi.copy(alpha = if (on) .6f else .2f), Color.Transparent)), CircleShape))
-            Box(Modifier.size(170.dp).clip(CircleShape)
-                .background(if (on) Brush.linearGradient(listOf(Color(0xFF6A2BFF), Color(0xFFD14DFF)))
-                    else Brush.linearGradient(listOf(p.sf, p.sf)))
-                .border(3.dp, if (on) p.acHi else p.ln, CircleShape).focusGlow(CircleShape, Color.White).clickable(onClick = onClick),
+                Brush.radialGradient(listOf(p.acHi.copy(alpha = if (on) 0.5f else 0.14f), Color.Transparent)), CircleShape))
+            Ring(on)
+            Box(Modifier.size(150.dp).clip(CircleShape)
+                .background(if (on) Brush.linearGradient(listOf(p.ac, p.ac2)) else Brush.linearGradient(listOf(p.sf, p.sf)))
+                .border(2.dp, if (on) p.acHi else p.ln, CircleShape).focusGlow(CircleShape, Color.White).clickable(onClick = onClick),
                 contentAlignment = Alignment.Center) {
                 val c = if (on) Color.White else p.mu
-                Canvas(Modifier.size(64.dp)) {
+                Canvas(Modifier.size(58.dp)) {
                     val w = 6.dp.toPx()
                     drawArc(c, -60f, 300f, false, Offset(w / 2, w / 2), Size(size.width - w, size.height - w),
                         style = Stroke(w, cap = StrokeCap.Round))
@@ -237,14 +399,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Own composable so only the timer recomposes every second, not the whole screen. */
+    /** HUD rings around the button; the dashed one rotates while connected. */
     @Composable
-    private fun ConnTimer(on: Boolean, since: Long) {
-        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-        LaunchedEffect(on) { while (on) { now = System.currentTimeMillis(); delay(1000) } }
-        val secs = if (on && since > 0) ((now - since) / 1000).coerceAtLeast(0) else 0L
-        Text(if (on) "%02d:%02d:%02d".format(secs / 3600, secs / 60 % 60, secs % 60) else "", color = P.mu,
-            modifier = Modifier.height(26.dp))
+    private fun Ring(on: Boolean) {
+        val p = P
+        val ang = if (on) rememberInfiniteTransition(label = "ring")
+            .animateFloat(0f, 360f, infiniteRepeatable(tween(9000, easing = LinearEasing)), label = "a").value else 0f
+        Canvas(Modifier.fillMaxSize()) {
+            val r = size.minDimension / 2 - 8.dp.toPx()
+            rotate(ang) {
+                drawCircle(p.ac2.copy(alpha = if (on) 0.9f else 0.35f), r,
+                    style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(26f, 16f), 0f)))
+            }
+            drawCircle(p.acHi.copy(alpha = if (on) 0.9f else 0.3f), r - 18.dp.toPx(), style = Stroke(1.5.dp.toPx()))
+        }
     }
 
     @Composable
@@ -252,13 +420,13 @@ class MainActivity : ComponentActivity() {
         val p = P
         val v = homePing
         val col = when { v == null -> p.mu; v < 150 -> p.good; v < 300 -> p.warn; else -> p.bad }
-        Surface(color = p.sf, shape = RoundedCornerShape(24.dp), border = BorderStroke(1.dp, p.ln),
+        Surface(color = p.sf.copy(alpha = 0.9f), shape = CutS, border = BorderStroke(1.dp, p.ln),
             modifier = Modifier.clickable { testHomePing() }) {
             Row(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(8.dp).clip(CircleShape).background(col))
                 Spacer(Modifier.width(8.dp))
-                Text(when { pinging -> "Проверяю…"; v == null -> "Проверить пинг"; else -> "Пинг $v мс" },
-                    color = if (v == null) p.tx else col, fontWeight = FontWeight.Medium)
+                Text(when { pinging -> "ПРОВЕРЯЮ…"; v == null -> "ПРОВЕРИТЬ ПИНГ"; else -> "ПИНГ $v МС" },
+                    color = if (v == null) p.tx else col, fontWeight = FontWeight.Medium, letterSpacing = 1.sp)
             }
         }
     }
@@ -274,7 +442,7 @@ class MainActivity : ComponentActivity() {
                         color = p.mu, fontSize = 12.sp)
                 }
                 if (refreshing) CircularProgressIndicator(Modifier.size(22.dp), color = p.acHi, strokeWidth = 2.dp)
-                else TextButton(onClick = { addSub(sub.url) }) { Text("Обновить", color = p.acHi) }
+                else TextButton(onClick = { addSub(sub.url) }) { Text("ОБНОВИТЬ", color = p.acHi) }
             }
             if (sub.total > 0) {
                 Text("${gb(sub.used)} из ${gb(sub.total)}" +
@@ -289,8 +457,8 @@ class MainActivity : ComponentActivity() {
     private fun Meter(used: Long, total: Long) {
         val p = P
         val frac = (used.toFloat() / total).coerceIn(0.02f, 1f)
-        Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(p.ln)) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(frac).background(Brush.horizontalGradient(listOf(Color(0xFF6A2BFF), p.acHi))))
+        Box(Modifier.fillMaxWidth().height(6.dp).clip(CutCornerShape(3.dp)).background(p.ln)) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(frac).background(Brush.horizontalGradient(listOf(p.ac, p.ac2))))
         }
     }
 
@@ -300,7 +468,7 @@ class MainActivity : ComponentActivity() {
         Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
             Title("Серверы")
             if (subs.all { it.links.isEmpty() }) {
-                Text("Список пуст. Добавьте подписку, QR или ссылку.", color = p.mu)
+                Text("Список пуст. Добавьте подписку, QR или ключ.", color = p.mu)
                 Spacer(Modifier.height(12.dp))
                 Btn("Добавить сервер", goAdd, filled = true)
                 return@Column
@@ -327,7 +495,7 @@ class MainActivity : ComponentActivity() {
         val p = P
         Column(Modifier.fillMaxWidth().clickable(enabled = sub.url.isNotEmpty()) { addSub(sub.url) }
             .padding(top = 14.dp, bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(sub.title, color = p.tx, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text("> " + sub.title.uppercase(), color = p.acHi, fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             if (sub.total > 0) {
                 Text("${gb(sub.used)} из ${gb(sub.total)}" +
                     if (sub.expire > 0) ", до ${DateFormat.getDateInstance().format(Date(sub.expire * 1000))}" else "",
@@ -340,14 +508,17 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun ServerCard(s: Server, sel: Boolean, hasPing: Boolean, ping: Int?, onClick: () -> Unit, onDelete: (() -> Unit)?) {
         val p = P
-        Surface(color = if (sel) lerp(p.sf, p.ac, 0.16f) else p.sf, shape = RoundedCornerShape(14.dp),
+        Surface(color = if (sel) lerp(p.sf, p.ac, 0.16f) else p.sf.copy(alpha = 0.92f), shape = CutS,
             border = BorderStroke(if (sel) 2.dp else 1.dp, if (sel) p.acHi else p.ln),
-            modifier = Modifier.fillMaxWidth().focusGlow(RoundedCornerShape(14.dp), p.acHi).clickable(onClick = onClick)) {
+            modifier = Modifier.fillMaxWidth()
+                .then(if (sel) Modifier.shadow(12.dp, CutS, ambientColor = p.acHi, spotColor = p.acHi) else Modifier)
+                .focusGlow(CutS, p.acHi).clickable(onClick = onClick)) {
             Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = if (onDelete != null) 4.dp else 16.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(s.name, color = p.tx, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${s.proto.uppercase()}${s.params["security"]?.takeIf { it.isNotEmpty() && it != "none" }?.let { " + " + it.uppercase() } ?: ""}, ${s.host}:${s.port}${if (s.proto == "tuic") " — не поддерживается" else ""}", color = p.mu, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${s.proto.uppercase()}${s.params["security"]?.takeIf { it.isNotEmpty() && it != "none" }?.let { " + " + it.uppercase() } ?: ""}, ${s.host}:${s.port}${if (s.proto == "tuic") " — не поддерживается" else ""}",
+                        color = p.mu, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (hasPing) Text(ping?.let { "$it мс" } ?: "нет ответа", fontWeight = FontWeight.Medium,
                     color = when { ping == null -> p.bad; ping < 120 -> p.good; ping < 250 -> p.warn; else -> p.bad })
@@ -365,7 +536,7 @@ class MainActivity : ComponentActivity() {
             Title("Добавить")
             Text("Вставьте ссылку подписки (https://…), ключи vless://, vmess://, trojan://, ss://, socks://, wireguard://, hysteria2://, JSON-конфиг или содержимое подписки.",
                 color = p.mu, fontSize = 14.sp)
-            OutlinedTextField(value = text, onValueChange = { text = it },
+            OutlinedTextField(value = text, onValueChange = { text = it }, shape = CutS,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
                 placeholder = { Text("https://… или vless://…", color = p.mu) },
                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = p.acHi, unfocusedBorderColor = p.ln,
@@ -390,26 +561,48 @@ class MainActivity : ComponentActivity() {
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Title("Настройки")
             Panel {
-                Text("Тема", color = p.tx, fontWeight = FontWeight.Bold)
+                Label("Тема")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Авто", "Тёмная", "Светлая").forEachIndexed { i, l ->
                         Btn(l, { themeV = i; store.theme = i }, Modifier.weight(1f), filled = themeV == i)
                     }
                 }
+                Label("Неоновый акцент")
+                Accents.chunked(2).forEachIndexed { r, pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        pair.forEachIndexed { c, (name, _) ->
+                            val i = r * 2 + c
+                            Btn(name, { accentV = i; store.accent = i }, Modifier.weight(1f), filled = accentV == i)
+                        }
+                    }
+                }
             }
             Panel {
-                Text("Приложения мимо VPN", color = p.tx, fontWeight = FontWeight.Bold)
+                Label("Обои главного экрана")
+                listOf("Нет" to 0, "Синтвейв" to 1, "Город" to 2, "Своё фото" to 3).chunked(2).forEach { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        pair.forEach { (name, m) -> Btn(name, { setWall(m) }, Modifier.weight(1f), filled = wallMode == m) }
+                    }
+                }
+                Btn("Выбрать фото из галереи", { pickWallpaper() }, Modifier.fillMaxWidth())
+                Text("Затемнение: $wallDim%", color = p.mu, fontSize = 12.sp)
+                Slider(value = wallDim.toFloat(), onValueChange = { wallDim = it.toInt() },
+                    onValueChangeFinished = { store.wallDim = wallDim }, valueRange = 0f..90f,
+                    colors = SliderDefaults.colors(thumbColor = p.acHi, activeTrackColor = p.ac, inactiveTrackColor = p.ln))
+            }
+            Panel {
+                Label("Приложения мимо VPN")
                 Text("Выбрано: $bypassN", color = p.mu, fontSize = 14.sp)
                 Btn("Выбрать приложения", { showApps = true })
             }
             Panel {
-                Text("User-Agent подписки", color = p.tx, fontWeight = FontWeight.Bold)
+                Label("User-Agent подписки")
                 Text(ua, color = p.mu, fontSize = 14.sp)
                 Text("Нужен, если провайдер отдаёт серверы только известным клиентам.", color = p.mu, fontSize = 12.sp)
                 Btn("Изменить", { showUa = true })
             }
             Panel {
-                Text("Мобильный интернет", color = p.tx, fontWeight = FontWeight.Bold)
+                Label("Мобильный интернет")
                 Text("Если на мобильной сети не грузит, включите фрагментацию и/или уменьшите MTU. Применяется при следующем подключении.",
                     color = p.mu, fontSize = 12.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -424,18 +617,26 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            Text("Threshold 0.1", color = p.mu, fontSize = 12.sp)
+            Text("THRESHOLD 0.1 // CYBER", color = p.mu, fontSize = 11.sp, letterSpacing = 2.sp)
         }
     }
 
     @Composable
-    private fun Title(t: String) =
-        Text(t, color = P.tx, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 18.dp, bottom = 14.dp))
+    private fun Label(t: String) =
+        Text(t.uppercase(), color = P.acHi, fontSize = 12.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
+
+    @Composable
+    private fun Title(t: String) {
+        val p = P
+        Text("// " + t.uppercase(), color = p.acHi, fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp,
+            style = TextStyle(shadow = Shadow(color = p.acHi.copy(alpha = 0.8f), blurRadius = 18f)),
+            modifier = Modifier.padding(top = 18.dp, bottom = 14.dp))
+    }
 
     @Composable
     private fun Panel(content: @Composable ColumnScope.() -> Unit) {
         val p = P
-        Surface(color = p.sf, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, p.ln), modifier = Modifier.fillMaxWidth()) {
+        Surface(color = p.sf.copy(alpha = 0.92f), shape = Cut, border = BorderStroke(1.dp, p.ln), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
         }
     }
@@ -443,11 +644,10 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Btn(t: String, onClick: () -> Unit, modifier: Modifier = Modifier, filled: Boolean = false) {
         val p = P
-        val sh = RoundedCornerShape(10.dp)
-        if (filled) Button(onClick, modifier, shape = sh, colors = ButtonDefaults.buttonColors(containerColor = p.ac, contentColor = p.onAc)) {
-            Text(t, maxLines = 1, fontWeight = FontWeight.Medium)
-        } else OutlinedButton(onClick, modifier, shape = sh, border = BorderStroke(1.dp, p.ln),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = p.tx)) { Text(t, maxLines = 1) }
+        if (filled) Button(onClick, modifier, shape = CutS, colors = ButtonDefaults.buttonColors(containerColor = p.ac, contentColor = p.onAc)) {
+            Text(t.uppercase(), maxLines = 1, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        } else OutlinedButton(onClick, modifier, shape = CutS, border = BorderStroke(1.dp, p.acHi.copy(alpha = 0.5f)),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = p.tx)) { Text(t.uppercase(), maxLines = 1, fontSize = 13.sp) }
     }
 
     @Composable
@@ -460,9 +660,9 @@ class MainActivity : ComponentActivity() {
         }
         var chosen by remember { mutableStateOf(store.bypass) }
         AlertDialog(
-            onDismissRequest = { showApps = false },
+            onDismissRequest = { showApps = false }, shape = Cut,
             title = { Text("Приложения мимо VPN") },
-            confirmButton = { TextButton(onClick = { store.bypass = chosen; bypassN = chosen.size; showApps = false }) { Text("Готово") } },
+            confirmButton = { TextButton(onClick = { store.bypass = chosen; bypassN = chosen.size; showApps = false }) { Text("ГОТОВО") } },
             text = {
                 LazyColumn {
                     items(apps) { (pkg, name) ->
@@ -481,13 +681,13 @@ class MainActivity : ComponentActivity() {
     private fun UaDialog() {
         var text by remember { mutableStateOf(store.userAgent) }
         AlertDialog(
-            onDismissRequest = { showUa = false },
+            onDismissRequest = { showUa = false }, shape = Cut,
             title = { Text("User-Agent подписки") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Некоторые провайдеры отдают подписку только известным клиентам. Укажите значение из инструкции провайдера.",
                         fontSize = 13.sp, color = P.mu)
-                    OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true)
+                    OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, shape = CutS)
                     Text("Быстрый выбор:", color = P.mu, fontSize = 12.sp)
                     listOf("Happ/2.7.0/Android", "v2rayNG/1.10.20", "v2raytun/android", "INCY/1.0 (Android)", "Streisand").forEach { q ->
                         Btn(q, { text = q }, Modifier.fillMaxWidth())
@@ -498,7 +698,7 @@ class MainActivity : ComponentActivity() {
                 TextButton(onClick = {
                     store.userAgent = text; ua = store.userAgent; showUa = false
                     subs.filter { it.url.isNotEmpty() }.forEach { addSub(it.url) }
-                }) { Text("Сохранить") }
+                }) { Text("СОХРАНИТЬ") }
             },
         )
     }
@@ -518,6 +718,39 @@ class MainActivity : ComponentActivity() {
             .joinToString("") { "%02x".format(it) }.take(32)
         return mapOf("x-hwid" to hwid, "x-device-os" to "Android",
             "x-ver-os" to Build.VERSION.RELEASE, "x-device-model" to Build.MODEL)
+    }
+
+    private fun pickWallpaper() =
+        pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+
+    private fun setWall(m: Int) {
+        if (m == 3 && wallBmp == null) { pickWallpaper(); return }
+        wallMode = m; store.wallMode = m
+    }
+
+    /** Copies the chosen photo into app storage (downscaled, rotated by EXIF) so it survives restarts. */
+    private fun saveWallpaper(uri: Uri) = pool.execute {
+        try {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+            var sample = 1
+            while (opts.outWidth / sample > 1800 || opts.outHeight / sample > 1800) sample *= 2
+            val bmp = contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+            } ?: error("decode")
+            val orient = contentResolver.openInputStream(uri)?.use {
+                android.media.ExifInterface(it).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)
+            } ?: 1
+            val deg = when (orient) { 6 -> 90f; 3 -> 180f; 8 -> 270f; else -> 0f }
+            val out = if (deg != 0f) Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(deg) }, true) else bmp
+            java.io.File(filesDir, "wallpaper.jpg").outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+            runOnUiThread { wallBmp = out.asImageBitmap(); wallMode = 3; store.wallMode = 3 }
+        } catch (e: Exception) { toast("Не удалось загрузить фото") }
+    }
+
+    private fun loadWallpaper() = pool.execute {
+        val f = java.io.File(filesDir, "wallpaper.jpg")
+        if (f.exists()) BitmapFactory.decodeFile(f.path)?.let { b -> runOnUiThread { wallBmp = b.asImageBitmap() } }
     }
 
     private fun toast(t: String) = runOnUiThread { Toast.makeText(this, t, Toast.LENGTH_SHORT).show() }

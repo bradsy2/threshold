@@ -30,6 +30,18 @@ class Store(ctx: Context) {
         get() = p.getString("ua", "Threshold/0.1")!!
         set(v) { p.edit().putString("ua", v.ifBlank { "Threshold/0.1" }).apply() }
 
+    var accent: Int
+        get() = p.getInt("accent", 0)
+        set(v) { p.edit().putInt("accent", v).apply() }
+
+    var wallMode: Int
+        get() = p.getInt("wall", 2)
+        set(v) { p.edit().putInt("wall", v).apply() }
+
+    var wallDim: Int
+        get() = p.getInt("walldim", 35)
+        set(v) { p.edit().putInt("walldim", v).apply() }
+
     /** Stable id of the chosen server (survives subscription refreshes and restarts). */
     var selectedId: String?
         get() = p.getString("selid", null)

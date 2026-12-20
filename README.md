@@ -57,3 +57,7 @@ If connecting fails, the error text on the main screen names the missing method 
 - Transports: kcp, h2/http, tcp with HTTP header; ws early data (ed), grpc authority, xhttp extra, TLS ech, Reality mldsa65Verify (pqv).
 - sing-box JSON subscriptions (vless, vmess, trojan, shadowsocks, socks, hysteria2) are converted to standard keys.
 - Not runnable by Xray: TUIC, Hysteria v1, ShadowsocksR, Clash YAML, encrypted happ://crypt links. The app says why.
+
+## Cyberpunk look
+- Neon palettes (4 accents, dark and light), cut-corner panels, monospace type, glow, CRT scanlines, rotating HUD ring while connected.
+- Home screen wallpaper: drawn presets (synthwave, city), or your own photo (copied into app storage, EXIF-rotated), dimming slider.
