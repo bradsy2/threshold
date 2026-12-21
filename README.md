@@ -70,3 +70,6 @@ If connecting fails, the error text on the main screen names the missing method 
 
 ## Quiet dark neon
 Near-black flat surfaces with hairline outlines and a very faint accent tint at the top. One neon accent, used only for state: power button, status, ping and speed, active controls. No scanlines, rotating rings, cut corners or all-caps. Monospace only for numbers (timer, ping, speed, IP). Wallpapers are off by default; the built-in ones (Horizon, Skyline) are muted and follow the accent.
+
+## Home polish
+Readable server name with a protocol badge instead of the raw config line; coloured, labelled protection statuses (IP hidden / DNS in tunnel / IPv6 protected); remaining traffic as the hero number with a thick gradient bar and a highlighted forecast; segmented controls with a filled, softly glowing active segment; shorter split-tunnel captions and a prominent "choose apps" action; primary "Speed test" and secondary "Check IP"; tighter vertical rhythm; custom Servers tab icon.
