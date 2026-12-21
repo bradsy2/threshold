@@ -24,10 +24,10 @@ class ThresholdWidget : AppWidgetProvider() {
             val on = State.connected.value
             val name = Store(ctx).lastServer?.let(LinkParser::parse)?.name ?: "сервер не выбран"
             val v = RemoteViews(ctx.packageName, R.layout.widget)
-            v.setTextViewText(R.id.w_status, if (on) "ПОДКЛЮЧЕНО" else "ОТКЛЮЧЕНО")
-            v.setTextColor(R.id.w_status, if (on) 0xFF39FFB0.toInt() else 0xFFEAF6FF.toInt())
+            v.setTextViewText(R.id.w_status, if (on) "Подключено" else "Отключено")
+            v.setTextColor(R.id.w_status, if (on) 0xFFA58BFF.toInt() else 0xFFE7E9EC.toInt())
             v.setTextViewText(R.id.w_server, name)
-            v.setTextViewText(R.id.w_btn, if (on) "ВЫКЛ" else "ВКЛ")
+            v.setTextViewText(R.id.w_btn, if (on) "Выкл" else "Вкл")
             val open = PendingIntent.getActivity(ctx, 8, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
             val toggle = if (VpnService.prepare(ctx) != null) open
             else PendingIntent.getService(ctx, 7,

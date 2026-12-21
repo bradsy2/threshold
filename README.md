@@ -67,3 +67,6 @@ If connecting fails, the error text on the main screen names the missing method 
 - Home: favourites quick switch + full list sheet, live speed graph (Xray stats), IP / DNS / IPv6 indicators and "bypass active" status, split tunneling (all / except / only), Games and Streaming profiles, speed test with and without VPN, IP check.
 - Smart: auto-connect rules (Wi-Fi, mobile, network restored, app launch), soft kill switch (watchdog, traffic blocked while the core reconnects) and a link to system Always-on VPN with lockdown (hard), multihop, autoselect by ping, ad/tracker blocking.
 - Traffic: big remaining value, forecast, daily usage bars, low-traffic alerts, connection history, export and QR sharing, home-screen widget, notification actions (Disconnect, Next server).
+
+## Quiet dark neon
+Near-black flat surfaces with hairline outlines and a very faint accent tint at the top. One neon accent, used only for state: power button, status, ping and speed, active controls. No scanlines, rotating rings, cut corners or all-caps. Monospace only for numbers (timer, ping, speed, IP). Wallpapers are off by default; the built-in ones (Horizon, Skyline) are muted and follow the accent.

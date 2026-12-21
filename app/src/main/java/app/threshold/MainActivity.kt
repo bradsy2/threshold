@@ -25,6 +25,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -39,6 +40,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -76,6 +78,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -95,92 +98,77 @@ import java.util.Date
 
 private class Pal(
     val dark: Boolean, val bg: Color, val bg2: Color, val sf: Color, val tx: Color, val mu: Color,
-    val ac: Color, val acHi: Color, val ac2: Color, val onAc: Color, val ln: Color,
+    val ac: Color, val acHi: Color, val onAc: Color, val ln: Color,
     val bad: Color, val good: Color, val warn: Color,
 )
 
-/** Neon accent presets: primary colour to secondary glow colour. Index 4 (Material You) is built from the wallpaper. */
+/** One neon accent at a time; it is used only for state (power button, status, active controls). */
 private val Accents = listOf(
-    "Фиолет" to (Color(0xFFB026FF) to Color(0xFF00F0FF)),
-    "Циан" to (Color(0xFF00E5FF) to Color(0xFFFF2BD6)),
-    "Маджента" to (Color(0xFFFF2BD6) to Color(0xFF00F0FF)),
-    "Жёлтый" to (Color(0xFFFCEE0A) to Color(0xFFFF2BD6)),
+    "Фиолет" to Color(0xFFA58BFF),
+    "Циан" to Color(0xFF35E0E6),
+    "Лайм" to Color(0xFFB8F05A),
+    "Розовый" to Color(0xFFFF6FD8),
 )
 
 private fun palette(dark: Boolean, accent: Int): Pal {
-    val (a, a2) = Accents[accent.coerceIn(0, Accents.lastIndex)].second
-    return if (dark) Pal(true, Color(0xFF04050C), lerp(Color(0xFF04050C), a, 0.18f), Color(0xFF0A0C1A),
-        Color(0xFFEAF6FF), Color(0xFF8E9BC4), a, lerp(a, Color.White, 0.3f), a2,
-        if (accent == 3) Color.Black else Color.White, lerp(Color(0xFF1B2040), a, 0.5f),
-        Color(0xFFFF3B6B), Color(0xFF39FFB0), Color(0xFFFFD166))
-    else Pal(false, Color(0xFFF3F5FF), lerp(Color(0xFFF3F5FF), a, 0.2f), Color.White,
-        Color(0xFF0B0D1A), Color(0xFF59608A), lerp(a, Color.Black, 0.3f), lerp(a, Color.Black, 0.3f),
-        lerp(a2, Color.Black, 0.2f), Color.White, lerp(Color(0xFFD5DAF2), a, 0.35f),
-        Color(0xFFD6254F), Color(0xFF0E9F6E), Color(0xFFC98A12))
+    val a = Accents[accent.coerceIn(0, Accents.lastIndex)].second
+    return if (dark) Pal(true, Color(0xFF08090B), lerp(Color(0xFF08090B), a, 0.08f), Color(0xFF0F1114),
+        Color(0xFFE7E9EC), Color(0xFF8A9099), a, lerp(a, Color.White, 0.12f), Color(0xFF0A0B0D), Color(0xFF1D2126),
+        Color(0xFFFF6B6B), Color(0xFF4ADE9A), Color(0xFFF2C14E))
+    else Pal(false, Color(0xFFF6F7F9), lerp(Color(0xFFF6F7F9), a, 0.10f), Color.White,
+        Color(0xFF111418), Color(0xFF5E6670), lerp(a, Color.Black, 0.4f), lerp(a, Color.Black, 0.4f), Color.White, Color(0xFFE1E4E8),
+        Color(0xFFC93C3C), Color(0xFF1E9E63), Color(0xFFB7791F))
 }
 
 @RequiresApi(31)
 private fun dynPal(dark: Boolean, ctx: Context): Pal {
     val d = if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-    return Pal(dark, d.background, lerp(d.background, d.primary, 0.14f), d.surfaceContainer, d.onSurface, d.onSurfaceVariant,
-        d.primary, d.primary, d.tertiary, d.onPrimary, d.outlineVariant, d.error,
-        if (dark) Color(0xFF39FFB0) else Color(0xFF0E9F6E), if (dark) Color(0xFFFFD166) else Color(0xFFC98A12))
+    return Pal(dark, d.background, lerp(d.background, d.primary, 0.08f), d.surfaceContainer, d.onSurface, d.onSurfaceVariant,
+        d.primary, d.primary, d.onPrimary, d.outlineVariant, d.error,
+        if (dark) Color(0xFF4ADE9A) else Color(0xFF1E9E63), if (dark) Color(0xFFF2C14E) else Color(0xFFB7791F))
 }
 
 private val LocalPal = staticCompositionLocalOf { palette(true, 0) }
 private val P: Pal @Composable get() = LocalPal.current
 
-private val CutS = CutCornerShape(topStart = 8.dp, topEnd = 0.dp, bottomEnd = 8.dp, bottomStart = 0.dp)
-private val CyberShapes = Shapes(
-    extraSmall = CutCornerShape(4.dp),
-    small = CutS,
-    medium = CutCornerShape(topStart = 14.dp, topEnd = 0.dp, bottomEnd = 14.dp, bottomStart = 0.dp),
-    large = CutCornerShape(topStart = 18.dp, topEnd = 0.dp, bottomEnd = 18.dp, bottomStart = 0.dp),
-    extraLarge = CutCornerShape(topStart = 22.dp, topEnd = 0.dp, bottomEnd = 22.dp, bottomStart = 0.dp),
+private val Soft = RoundedCornerShape(12.dp)
+private val AppShapes = Shapes(
+    extraSmall = RoundedCornerShape(6.dp), small = RoundedCornerShape(10.dp), medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(18.dp), extraLarge = RoundedCornerShape(24.dp),
 )
+private val Mono = FontFamily.Monospace   // used only for numbers: timer, ping, speeds, IP
 
-/** Full Material 3 colour scheme built from the neon palette, so every M3 component picks it up. */
+/** Material 3 colour scheme from the palette: flat tonal surfaces, hairline outlines, accent only for primary roles. */
 private fun scheme(p: Pal): ColorScheme {
-    val c = lerp(p.sf, p.ac, 0.28f)
-    val hi = lerp(p.sf, p.ln, 0.25f)
-    val top = lerp(p.sf, p.ln, 0.4f)
+    val tint = lerp(p.sf, p.ac, 0.14f)
+    val hi = lerp(p.sf, p.tx, 0.05f)
+    val top = lerp(p.sf, p.tx, 0.09f)
+    val outline = lerp(p.ln, p.mu, 0.4f)
     return if (p.dark) darkColorScheme(
-        primary = p.ac, onPrimary = p.onAc, primaryContainer = c, onPrimaryContainer = p.tx,
-        secondary = p.ac2, onSecondary = Color.Black, secondaryContainer = c, onSecondaryContainer = p.tx,
-        tertiary = p.ac2, onTertiary = Color.Black, background = p.bg, onBackground = p.tx,
+        primary = p.ac, onPrimary = p.onAc, primaryContainer = tint, onPrimaryContainer = p.tx,
+        secondary = p.ac, onSecondary = p.onAc, secondaryContainer = tint, onSecondaryContainer = p.tx,
+        tertiary = p.ac, onTertiary = p.onAc, background = p.bg, onBackground = p.tx,
         surface = p.sf, onSurface = p.tx, surfaceVariant = hi, onSurfaceVariant = p.mu,
-        outline = p.ln, outlineVariant = p.ln, error = p.bad, surfaceTint = p.ac,
+        outline = outline, outlineVariant = p.ln, error = p.bad, surfaceTint = Color.Transparent,
         surfaceContainerLowest = p.bg, surfaceContainerLow = p.sf, surfaceContainer = p.sf,
         surfaceContainerHigh = hi, surfaceContainerHighest = top)
     else lightColorScheme(
-        primary = p.ac, onPrimary = p.onAc, primaryContainer = c, onPrimaryContainer = p.tx,
-        secondary = p.ac2, onSecondary = Color.White, secondaryContainer = c, onSecondaryContainer = p.tx,
-        tertiary = p.ac2, onTertiary = Color.White, background = p.bg, onBackground = p.tx,
+        primary = p.ac, onPrimary = p.onAc, primaryContainer = tint, onPrimaryContainer = p.tx,
+        secondary = p.ac, onSecondary = p.onAc, secondaryContainer = tint, onSecondaryContainer = p.tx,
+        tertiary = p.ac, onTertiary = p.onAc, background = p.bg, onBackground = p.tx,
         surface = p.sf, onSurface = p.tx, surfaceVariant = hi, onSurfaceVariant = p.mu,
-        outline = p.ln, outlineVariant = p.ln, error = p.bad, surfaceTint = p.ac,
+        outline = outline, outlineVariant = p.ln, error = p.bad, surfaceTint = Color.Transparent,
         surfaceContainerLowest = p.bg, surfaceContainerLow = p.sf, surfaceContainer = p.sf,
         surfaceContainerHigh = hi, surfaceContainerHighest = top)
 }
 
-private fun monoTypography(): Typography {
-    val b = Typography(); val m = FontFamily.Monospace
-    return Typography(
-        displayLarge = b.displayLarge.copy(fontFamily = m), displayMedium = b.displayMedium.copy(fontFamily = m),
-        displaySmall = b.displaySmall.copy(fontFamily = m), headlineLarge = b.headlineLarge.copy(fontFamily = m),
-        headlineMedium = b.headlineMedium.copy(fontFamily = m), headlineSmall = b.headlineSmall.copy(fontFamily = m),
-        titleLarge = b.titleLarge.copy(fontFamily = m), titleMedium = b.titleMedium.copy(fontFamily = m),
-        titleSmall = b.titleSmall.copy(fontFamily = m), bodyLarge = b.bodyLarge.copy(fontFamily = m),
-        bodyMedium = b.bodyMedium.copy(fontFamily = m), bodySmall = b.bodySmall.copy(fontFamily = m),
-        labelLarge = b.labelLarge.copy(fontFamily = m), labelMedium = b.labelMedium.copy(fontFamily = m),
-        labelSmall = b.labelSmall.copy(fontFamily = m),
-    )
-}
+private fun appTypography(): Typography = Typography()
 
 /** Visible focus ring for D-pad / remote control navigation (Android TV). */
 @Composable
 private fun Modifier.focusGlow(shape: Shape, color: Color): Modifier {
     var f by remember { mutableStateOf(false) }
-    return this.onFocusChanged { f = it.isFocused }.then(if (f) Modifier.border(3.dp, color, shape) else Modifier)
+    return this.onFocusChanged { f = it.isFocused }.then(if (f) Modifier.border(2.dp, color, shape) else Modifier)
 }
 
 private data class Leaks(val ip: Boolean? = null, val dns: Boolean? = null, val ipv6: Boolean? = null)
@@ -262,7 +250,7 @@ class MainActivity : ComponentActivity() {
                 c.isAppearanceLightStatusBars = !dark
                 c.isAppearanceLightNavigationBars = !dark
             }
-            CompositionLocalProvider(LocalPal provides pal) { MaterialTheme(colorScheme = scheme(pal), typography = remember { monoTypography() }, shapes = CyberShapes) { Root() } }
+            CompositionLocalProvider(LocalPal provides pal) { MaterialTheme(colorScheme = scheme(pal), typography = remember { appTypography() }, shapes = AppShapes) { Root() } }
         }
     }
 
@@ -279,11 +267,13 @@ class MainActivity : ComponentActivity() {
         var tab by rememberSaveable { mutableIntStateOf(0) }
         val cur by State.currentLink.collectAsState()
         LaunchedEffect(cur) { cur?.let { if (it != selected) selected = it } }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(p.bg2, p.bg)))) {
-            if (tab == 0) Wallpaper()
+        Box(Modifier.fillMaxSize().background(p.bg)) {
+            // a very faint tint at the top is the only decoration of the background
+            Box(Modifier.fillMaxWidth().height(380.dp).background(Brush.verticalGradient(listOf(p.bg2, Color.Transparent))))
+            if (tab == 0 && wallMode != 0) Wallpaper()
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                    Box(Modifier.widthIn(max = 600.dp).fillMaxHeight()) {
+                    Box(Modifier.widthIn(max = 560.dp).fillMaxHeight()) {
                         when (tab) {
                             0 -> Home { tab = 1 }
                             1 -> Servers { tab = 2 }
@@ -292,18 +282,18 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                NavigationBar(containerColor = p.sf.copy(alpha = 0.95f)) {
+                HorizontalDivider(color = p.ln)
+                NavigationBar(containerColor = p.sf) {
                     listOf("Главная" to Icons.Filled.Home, "Серверы" to Icons.Filled.Menu,
                         "Добавить" to Icons.Filled.Add, "Настройки" to Icons.Filled.Settings).forEachIndexed { i, (label, icon) ->
                         NavigationBarItem(selected = tab == i, onClick = { tab = i },
                             icon = { Icon(icon, label) },
-                            label = { Text(label.uppercase(), fontSize = 10.sp, letterSpacing = 1.sp, maxLines = 1) },
+                            label = { Text(label, fontSize = 11.sp, maxLines = 1) },
                             colors = NavigationBarItemDefaults.colors(selectedIconColor = p.acHi, selectedTextColor = p.acHi,
-                                indicatorColor = lerp(p.sf, p.ac, 0.3f), unselectedIconColor = p.mu, unselectedTextColor = p.mu))
+                                indicatorColor = lerp(p.sf, p.ac, 0.16f), unselectedIconColor = p.mu, unselectedTextColor = p.mu))
                     }
                 }
             }
-            Scanlines()
         }
         if (appsDlg != 0) AppsDialog()
         if (showUa) UaDialog()
@@ -314,81 +304,66 @@ class MainActivity : ComponentActivity() {
         if (histDlg) HistoryDialog()
     }
 
-    /** CRT scanlines over the whole app; the canvas does not intercept touches. */
-    @Composable
-    private fun Scanlines() {
-        val c = if (P.dark) Color.White.copy(alpha = 0.035f) else Color.Black.copy(alpha = 0.03f)
-        Canvas(Modifier.fillMaxSize()) {
-            var y = 0f
-            val step = 4.dp.toPx()
-            while (y < size.height) { drawLine(c, Offset(0f, y), Offset(size.width, y), 1f); y += step }
-        }
-    }
+    // ----- wallpapers: muted, built from the current accent -----
 
     @Composable
     private fun Wallpaper() {
         val p = P
         Box(Modifier.fillMaxSize()) {
             when (wallMode) {
-                1 -> SynthWave()
-                2 -> CityScape()
+                1 -> Horizon()
+                2 -> Skyline()
                 3 -> wallBmp?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
             }
             Box(Modifier.fillMaxSize().background(p.bg.copy(alpha = wallDim / 100f)))
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to p.bg.copy(alpha = 0.9f))))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to p.bg)))
         }
     }
 
     @Composable
-    private fun SynthWave() {
+    private fun Horizon() {
+        val p = P
         Canvas(Modifier.fillMaxSize()) {
-            val w = size.width; val h = size.height; val hor = h * 0.5f
-            drawRect(Brush.verticalGradient(listOf(Color(0xFF12002B), Color(0xFF5A0A6E), Color(0xFFFF2BD6)), 0f, hor),
-                Offset.Zero, Size(w, hor))
-            drawCircle(Brush.verticalGradient(listOf(Color(0xFFFFE53B), Color(0xFFFF2BD6)), hor - w * 0.28f, hor + w * 0.1f),
-                w * 0.22f, Offset(w / 2, hor - w * 0.06f))
-            drawRect(Color(0xFF07000F), Offset(0f, hor), Size(w, h - hor))
+            val w = size.width; val h = size.height; val hor = h * 0.42f
+            drawRect(Brush.radialGradient(listOf(p.acHi.copy(alpha = 0.14f), Color.Transparent), Offset(w / 2, hor), w * 0.8f))
+            drawLine(p.acHi.copy(alpha = 0.25f), Offset(0f, hor), Offset(w, hor), 1.5f)
             var y = hor
-            var step = 6f
+            var step = 10f
             while (y < h) {
-                drawLine(Color(0xFFB026FF).copy(alpha = 0.7f), Offset(0f, y), Offset(w, y), 2f)
-                y += step; step *= 1.35f
+                y += step; step *= 1.3f
+                drawLine(p.acHi.copy(alpha = 0.07f), Offset(0f, y), Offset(w, y), 1f)
             }
-            for (i in -10..10) drawLine(Color(0xFFB026FF).copy(alpha = 0.5f),
-                Offset(w / 2 + i * 8f, hor), Offset(w / 2 + i * w * 0.16f, h), 2f)
+            for (i in -8..8) drawLine(p.acHi.copy(alpha = 0.06f), Offset(w / 2 + i * 10f, hor), Offset(w / 2 + i * w * 0.14f, h), 1f)
         }
     }
 
     @Composable
-    private fun CityScape() {
+    private fun Skyline() {
+        val p = P
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width; val h = size.height; val u = w / 360f
-            drawRect(Brush.verticalGradient(listOf(Color(0xFF05020F), Color(0xFF1B0745), Color(0xFF5B0F73)), 0f, h * 0.85f))
-            drawCircle(Brush.verticalGradient(listOf(Color(0xFFFFD166), Color(0xFFFF2BD6)), h * 0.12f, h * 0.3f),
-                34 * u, Offset(w * 0.72f, h * 0.2f))
-            val neon = listOf(Color(0xFF00F0FF), Color(0xFFFF2BD6), Color(0xFFFCEE0A))
-            listOf(Color(0xFF2A1058), Color(0xFF160834), Color(0xFF080315)).forEachIndexed { li, col ->
-                val rnd = java.util.Random(11L + li)
-                val ground = h * (0.6f + li * 0.1f)
+            listOf(0.10f, 0.06f, 0.0f).forEachIndexed { li, t ->
+                val col = lerp(p.bg, p.acHi, t)
+                val rnd = java.util.Random(5L + li)
+                val ground = h * (0.62f + li * 0.1f)
                 var x = -10f * u
                 while (x < w) {
-                    val bw = (28 + rnd.nextInt(56)) * u
-                    val bh = (70 + rnd.nextInt(170)) * u * (1f - li * 0.12f)
+                    val bw = (26 + rnd.nextInt(50)) * u
+                    val bh = (60 + rnd.nextInt(150)) * u * (1f - li * 0.15f)
                     val top = ground - bh
                     drawRect(col, Offset(x, top), Size(bw, h - top))
-                    if (rnd.nextInt(3) == 0) drawRect(neon[rnd.nextInt(3)].copy(alpha = 0.8f), Offset(x, top), Size(bw, 2 * u))
-                    if (li > 0) {
+                    if (li < 2) {
                         var wy = top + 8 * u
                         while (wy < ground - 6 * u) {
                             var wx = x + 5 * u
                             while (wx < x + bw - 8 * u) {
-                                if (rnd.nextInt(5) == 0) drawRect(neon[rnd.nextInt(3)].copy(alpha = 0.75f), Offset(wx, wy), Size(4 * u, 5 * u))
+                                if (rnd.nextInt(14) == 0) drawRect(p.acHi.copy(alpha = 0.28f), Offset(wx, wy), Size(3 * u, 4 * u))
                                 wx += 9 * u
                             }
-                            wy += 10 * u
+                            wy += 11 * u
                         }
                     }
-                    x += bw + rnd.nextInt(6) * u
+                    x += bw + rnd.nextInt(5) * u
                 }
             }
         }
@@ -406,184 +381,206 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(on) {
             if (on) { delay(2000); testHomePing(); delay(1500); runIpCheck() } else { homePing = null; leaks = Leaks() }
         }
-        val glowCol = if (on) p.good else p.acHi
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Spacer(Modifier.height(4.dp))
-            Text("THRESHOLD // NET.LINK", color = p.acHi, style = MaterialTheme.typography.labelMedium, letterSpacing = 3.sp)
-            Image(painterResource(R.drawable.logo), "Threshold", Modifier.size(68.dp).clip(CutS).border(1.dp, p.acHi, CutS))
-            Text(if (on) "[ ПОДКЛЮЧЕНО ]" else "[ ОТКЛЮЧЕНО ]", color = if (on) p.good else p.tx,
-                style = MaterialTheme.typography.titleLarge.copy(shadow = Shadow(color = glowCol, blurRadius = 22f)),
-                fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-            ConnTimer(on, since)
-            PowerButton(on) { if (on) stopVpn() else connect() }
+        val s = allServers().firstOrNull { it.raw == selected }
+        val statusColor by animateColorAsState(if (on) p.acHi else p.tx, label = "status")
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Image(painterResource(R.drawable.logo), null, Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)))
+                Spacer(Modifier.width(10.dp))
+                Text("Threshold", color = p.tx, style = MaterialTheme.typography.titleMedium)
+            }
+            Spacer(Modifier.height(32.dp))
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(if (on) "Подключено" else "Отключено", color = statusColor,
+                    style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(s?.name ?: "Сервер не выбран", color = p.mu, style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp))
+                    if (on) {
+                        Text("  ·  ", color = p.mu, style = MaterialTheme.typography.bodyMedium)
+                        TimerText(since)
+                    }
+                }
+                Spacer(Modifier.height(28.dp))
+                PowerButton(on) { if (on) stopVpn() else connect() }
+                Spacer(Modifier.height(20.dp))
+                Stats(on)
+            }
+            err?.let {
+                Spacer(Modifier.height(12.dp))
+                Text(it, color = p.bad, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            }
+            Spacer(Modifier.height(24.dp))
             QuickSwitch()
-            LinkCard(on)
-            LeakRow(on)
-            err?.let { Text(it, color = p.bad, style = MaterialTheme.typography.bodyMedium) }
-            val s = allServers().firstOrNull { it.raw == selected }
-            if (s != null) ServerItem(s, false, false, null, { picker = 1 }, false)
-            else Panel {
-                Text("Серверов пока нет.", color = p.tx)
-                FilledTonalButton(onClick = goServers, shape = CutS) { Text("ДОБАВИТЬ СЕРВЕР") }
-            }
-            ProfileCard()
-            SplitCard()
-            subs.firstOrNull { selected in it.links && it.url.isNotEmpty() }?.let { SubCard(it) }
+            if (allServers().isEmpty()) EmptyHint(goServers) else ServerRow(s)
+            Spacer(Modifier.height(8.dp))
+            Indicators(on)
+            Spacer(Modifier.height(16.dp))
+            subs.firstOrNull { selected in it.links && it.url.isNotEmpty() }?.let { SubCard(it); Spacer(Modifier.height(12.dp)) }
+            ParamsCard()
+            Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = { speedDlg = true }, shape = CutS, modifier = Modifier.weight(1f)) { Text("ТЕСТ СКОРОСТИ", fontSize = 12.sp, maxLines = 1) }
-                FilledTonalButton(onClick = { ipDlg = true; runIpCheck() }, shape = CutS, modifier = Modifier.weight(1f)) { Text("ПРОВЕРКА IP", fontSize = 12.sp, maxLines = 1) }
+                OutlinedButton(onClick = { speedDlg = true }, shape = Soft, modifier = Modifier.weight(1f)) { Text("Тест скорости", maxLines = 1) }
+                OutlinedButton(onClick = { ipDlg = true; runIpCheck() }, shape = Soft, modifier = Modifier.weight(1f)) { Text("Проверка IP", maxLines = 1) }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(24.dp))
         }
     }
 
     @Composable
-    private fun ConnTimer(on: Boolean, since: Long) {
+    private fun TimerText(since: Long) {
         var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-        LaunchedEffect(on) { while (on) { now = System.currentTimeMillis(); delay(1000) } }
-        val secs = if (on && since > 0) ((now - since) / 1000).coerceAtLeast(0) else 0L
-        Text(if (on) "%02d:%02d:%02d".format(secs / 3600, secs / 60 % 60, secs % 60) else "--:--:--", color = P.mu,
-            style = MaterialTheme.typography.titleMedium, letterSpacing = 3.sp)
+        LaunchedEffect(since) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
+        val secs = if (since > 0) ((now - since) / 1000).coerceAtLeast(0) else 0L
+        Text("%02d:%02d:%02d".format(secs / 3600, secs / 60 % 60, secs % 60), color = P.mu, fontFamily = Mono,
+            style = MaterialTheme.typography.bodyMedium)
     }
 
+    /** Round, calm: a hairline ring when off; a thin accent ring and a faint halo when on. */
     @Composable
     private fun PowerButton(on: Boolean, onClick: () -> Unit) {
         val p = P
-        Box(Modifier.size(250.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.fillMaxSize().background(
-                Brush.radialGradient(listOf(p.acHi.copy(alpha = if (on) 0.5f else 0.14f), Color.Transparent)), CircleShape))
-            Ring(on)
-            Box(Modifier.size(140.dp).clip(CircleShape)
-                .background(if (on) Brush.linearGradient(listOf(p.ac, p.ac2)) else Brush.linearGradient(listOf(p.sf, p.sf)))
-                .border(2.dp, if (on) p.acHi else p.ln, CircleShape).focusGlow(CircleShape, Color.White).clickable(onClick = onClick),
+        val ring by animateColorAsState(if (on) p.acHi else p.ln, label = "ring")
+        val glyph by animateColorAsState(if (on) p.acHi else p.mu, label = "glyph")
+        Box(Modifier.size(200.dp), contentAlignment = Alignment.Center) {
+            if (on) Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(p.acHi.copy(alpha = 0.16f), Color.Transparent)), CircleShape))
+            Box(Modifier.size(132.dp).clip(CircleShape).background(p.sf)
+                .border(if (on) 2.dp else 1.dp, ring, CircleShape).focusGlow(CircleShape, p.acHi).clickable(onClick = onClick),
                 contentAlignment = Alignment.Center) {
-                val c = if (on) Color.White else p.mu
-                Canvas(Modifier.size(54.dp)) {
-                    val w = 6.dp.toPx()
-                    drawArc(c, -60f, 300f, false, Offset(w / 2, w / 2), Size(size.width - w, size.height - w),
+                Canvas(Modifier.size(42.dp)) {
+                    val w = 4.dp.toPx()
+                    drawArc(glyph, -60f, 300f, false, Offset(w / 2, w / 2), Size(size.width - w, size.height - w),
                         style = Stroke(w, cap = StrokeCap.Round))
-                    drawLine(c, Offset(size.width / 2, w / 2), Offset(size.width / 2, size.height * 0.5f), w, StrokeCap.Round)
+                    drawLine(glyph, Offset(size.width / 2, w / 2), Offset(size.width / 2, size.height * 0.5f), w, StrokeCap.Round)
                 }
             }
         }
     }
 
-    /** HUD rings around the button; the dashed one rotates while connected. */
     @Composable
-    private fun Ring(on: Boolean) {
-        val p = P
-        val ang = if (on) rememberInfiniteTransition(label = "ring")
-            .animateFloat(0f, 360f, infiniteRepeatable(tween(9000, easing = LinearEasing)), label = "a").value else 0f
-        Canvas(Modifier.fillMaxSize()) {
-            val r = size.minDimension / 2 - 8.dp.toPx()
-            rotate(ang) {
-                drawCircle(p.ac2.copy(alpha = if (on) 0.9f else 0.35f), r,
-                    style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(26f, 16f), 0f)))
-            }
-            drawCircle(p.acHi.copy(alpha = if (on) 0.9f else 0.3f), r - 18.dp.toPx(), style = Stroke(1.5.dp.toPx()))
-        }
-    }
-
-    /** Favourite servers as filter chips plus a button for the full list: switch without leaving the home screen. */
-    @Composable
-    private fun QuickSwitch() {
-        val p = P
-        val unused = tick
-        val favs = allServers().filter { it.stableId() in store.favs }.take(6)
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            favs.forEach { s ->
-                FilterChip(selected = s.raw == selected, onClick = { selectServer(s.raw) },
-                    label = { Text(s.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 120.dp)) })
-            }
-            AssistChip(onClick = { picker = 1 }, label = { Text("⇄ ВСЕ СЕРВЕРЫ", color = p.acHi, letterSpacing = 1.sp) })
-        }
-    }
-
-    @Composable
-    private fun LinkCard(on: Boolean) {
+    private fun Stats(on: Boolean) {
         val p = P
         val hist by State.history.collectAsState()
         val sp by State.speed.collectAsState()
         val v = homePing
-        val col = when { v == null -> p.mu; v < 150 -> p.good; v < 300 -> p.warn; else -> p.bad }
-        OutlinedCard(onClick = { testHomePing() }, modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, p.ln),
-            colors = CardDefaults.outlinedCardColors(containerColor = p.sf.copy(alpha = 0.92f))) {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(8.dp).clip(CircleShape).background(col))
-                        Spacer(Modifier.width(8.dp))
-                        Text(when { pinging -> "ПРОВЕРЯЮ…"; v == null -> "ПИНГ"; else -> "ПИНГ $v МС" }, color = col,
-                            style = MaterialTheme.typography.labelLarge, letterSpacing = 1.sp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            Stat("Пинг", when { pinging -> "…"; v == null -> "—"; else -> "$v мс" }, if (v == null) p.mu else pingColor(p, v)) { testHomePing() }
+            Stat("Загрузка", if (on) fmtSpeed(sp.first) else "—", if (on) p.acHi else p.mu, null)
+            Stat("Отдача", if (on) fmtSpeed(sp.second) else "—", if (on) p.tx else p.mu, null)
+        }
+        if (on) { Spacer(Modifier.height(8.dp)); Sparkline(hist) }
+    }
+
+    @Composable
+    private fun Stat(label: String, value: String, color: Color, onClick: (() -> Unit)?) {
+        val p = P
+        Column(horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.clip(Soft).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                .padding(horizontal = 12.dp, vertical = 6.dp)) {
+            Text(label, color = p.mu, style = MaterialTheme.typography.labelSmall)
+            Text(value, color = color, fontFamily = Mono, style = MaterialTheme.typography.titleMedium)
+        }
+    }
+
+    @Composable
+    private fun Sparkline(hist: List<Pair<Long, Long>>) {
+        val p = P
+        Canvas(Modifier.fillMaxWidth().height(40.dp)) {
+            if (hist.size > 1) {
+                val mx = hist.maxOf { maxOf(it.first, it.second) }.coerceAtLeast(1024L).toFloat()
+                fun line(sel: (Pair<Long, Long>) -> Long, c: Color) {
+                    val pth = Path()
+                    hist.forEachIndexed { i, s ->
+                        val x = size.width * (60 - hist.size + i) / 59f
+                        val y = size.height * (1f - sel(s) / mx)
+                        if (i == 0) pth.moveTo(x, y) else pth.lineTo(x, y)
                     }
-                    if (on) {
-                        Text("↓ ${fmtSpeed(sp.first)}", color = p.acHi, style = MaterialTheme.typography.titleSmall)
-                        Text("↑ ${fmtSpeed(sp.second)}", color = p.ac2, style = MaterialTheme.typography.titleSmall)
-                    } else Text("нажмите, чтобы проверить", color = p.mu, style = MaterialTheme.typography.bodySmall)
+                    drawPath(pth, c, style = Stroke(1.5.dp.toPx()))
                 }
-                if (on) Canvas(Modifier.weight(1f).height(56.dp)) {
-                    if (hist.size > 1) {
-                        val mx = hist.maxOf { maxOf(it.first, it.second) }.coerceAtLeast(1024L).toFloat()
-                        fun line(sel: (Pair<Long, Long>) -> Long, c: Color) {
-                            val pth = Path()
-                            hist.forEachIndexed { i, s ->
-                                val x = size.width * (60 - hist.size + i) / 59f
-                                val y = size.height * (1f - sel(s) / mx)
-                                if (i == 0) pth.moveTo(x, y) else pth.lineTo(x, y)
-                            }
-                            drawPath(pth, c, style = Stroke(2.dp.toPx()))
-                        }
-                        line({ it.first }, p.acHi)
-                        line({ it.second }, p.ac2)
-                    }
-                }
+                line({ it.second }, p.mu.copy(alpha = 0.6f))
+                line({ it.first }, p.acHi)
             }
         }
     }
 
     @Composable
-    private fun LeakRow(on: Boolean) {
-        val l = leaks
-        val byp = on && bypassActive()
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatusChip("IP", l.ip)
-            StatusChip("DNS", l.dns)
-            StatusChip("IPv6", l.ipv6)
-            StatusChip(if (byp) "ОБХОД АКТИВЕН" else "ОБХОД ВЫКЛ", if (byp) true else null)
-        }
-    }
-
-    @Composable
-    private fun StatusChip(label: String, ok: Boolean?) {
-        val p = P
-        val c = when (ok) { true -> p.good; false -> p.bad; null -> p.mu }
-        AssistChip(onClick = { ipDlg = true; if (State.connected.value) runIpCheck() },
-            label = { Text(label, color = c, style = MaterialTheme.typography.labelMedium, letterSpacing = 1.sp) },
-            leadingIcon = { Box(Modifier.size(8.dp).clip(CircleShape).background(c)) })
-    }
-
-    @Composable
-    private fun ProfileCard() {
-        val p = P
+    private fun QuickSwitch() {
         val unused = tick
-        Panel {
-            Label("Режим")
-            Seg(listOf("Обычный", "Игры", "Стриминг"), store.profile) { cfg { profile = it } }
-            Text(when (store.profile) {
-                1 -> "Игры: перед подключением выбирается сервер с минимальным пингом"
-                2 -> "Стриминг: выбираются серверы с пометкой stream / стрим / netflix / youtube, иначе лучший по пингу"
-                else -> "Обычный: используется выбранный сервер"
-            }, color = p.mu, style = MaterialTheme.typography.bodySmall)
+        val favs = allServers().filter { it.stableId() in store.favs }.take(6)
+        if (favs.isEmpty()) return
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            favs.forEach { s ->
+                FilterChip(selected = s.raw == selected, onClick = { selectServer(s.raw) },
+                    label = { Text(s.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 120.dp)) })
+            }
         }
     }
 
     @Composable
-    private fun SplitCard() {
+    private fun ServerRow(s: Server?) {
+        val p = P
+        OutlinedCard(onClick = { picker = 1 }, modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, p.ln),
+            colors = CardDefaults.outlinedCardColors(containerColor = p.sf)) {
+            ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                overlineContent = { Text("Сервер", color = p.mu) },
+                headlineContent = { Text(s?.name ?: "Не выбран", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                supportingContent = if (s != null) ({ Text(subtitle(s), color = p.mu, maxLines = 1, overflow = TextOverflow.Ellipsis) }) else null,
+                trailingContent = { Text("Сменить", color = p.acHi, style = MaterialTheme.typography.labelLarge) })
+        }
+    }
+
+    @Composable
+    private fun EmptyHint(goServers: () -> Unit) {
+        val p = P
+        Panel {
+            Text("Серверов пока нет", color = p.tx, style = MaterialTheme.typography.titleMedium)
+            Text("Добавьте подписку, ключ или отсканируйте QR-код.", color = p.mu, style = MaterialTheme.typography.bodyMedium)
+            Button(onClick = goServers, shape = Soft) { Text("Добавить сервер") }
+        }
+    }
+
+    @Composable
+    private fun Indicators(on: Boolean) {
+        val p = P
+        val l = leaks
+        Row(Modifier.fillMaxWidth().clip(Soft).clickable { ipDlg = true; if (State.connected.value) runIpCheck() }
+            .horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Защита", color = p.mu, style = MaterialTheme.typography.labelMedium)
+            Dot("IP", l.ip)
+            Dot("DNS", l.dns)
+            Dot("IPv6", l.ipv6)
+            if (on && bypassActive()) Dot("Обход", true)
+        }
+    }
+
+    @Composable
+    private fun Dot(label: String, ok: Boolean?) {
+        val p = P
+        val c = when (ok) { true -> p.good; false -> p.bad; null -> p.mu.copy(alpha = 0.5f) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(6.dp).clip(CircleShape).background(c))
+            Spacer(Modifier.width(6.dp))
+            Text(label, color = p.tx.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium)
+        }
+    }
+
+    @Composable
+    private fun ParamsCard() {
         val p = P
         val unused = tick
         val mode = store.splitMode
         Panel {
+            Label("Режим")
+            Seg(listOf("Обычный", "Игры", "Стриминг"), store.profile) { cfg { profile = it } }
+            Text(when (store.profile) {
+                1 -> "Перед подключением выбирается сервер с минимальным пингом"
+                2 -> "Выбираются серверы с пометкой stream, стрим, netflix или youtube, иначе лучший по пингу"
+                else -> "Используется выбранный сервер"
+            }, color = p.mu, style = MaterialTheme.typography.bodySmall)
+            HorizontalDivider(color = p.ln)
             Label("Раздельное туннелирование")
             Seg(listOf("Все", "Кроме выбранных", "Только выбранные"), mode) { setSplit(it) }
             Text(when (mode) {
@@ -591,8 +588,8 @@ class MainActivity : ComponentActivity() {
                 1 -> "Выбранные приложения идут мимо VPN (исключения)"
                 else -> "Через VPN идут только выбранные приложения"
             }, color = p.mu, style = MaterialTheme.typography.bodySmall)
-            if (mode != 0) OutlinedButton(onClick = { appsDlg = mode }, shape = CutS, modifier = Modifier.fillMaxWidth()) {
-                Text("ВЫБРАТЬ ПРИЛОЖЕНИЯ (${if (mode == 2) store.onlyApps.size else store.bypass.size})", maxLines = 1, fontSize = 13.sp)
+            if (mode != 0) OutlinedButton(onClick = { appsDlg = mode }, shape = Soft, modifier = Modifier.fillMaxWidth()) {
+                Text("Выбрать приложения (${if (mode == 2) store.onlyApps.size else store.bypass.size})", maxLines = 1)
             }
         }
     }
@@ -608,18 +605,20 @@ class MainActivity : ComponentActivity() {
                     if (sub.updated > 0) Text("Обновлено ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(sub.updated))}",
                         color = p.mu, style = MaterialTheme.typography.bodySmall)
                 }
-                if (refreshing) CircularProgressIndicator(Modifier.size(22.dp), color = p.acHi, strokeWidth = 2.dp)
-                else TextButton(onClick = { addSub(sub.url) }) { Text("ОБНОВИТЬ", color = p.acHi) }
+                if (refreshing) CircularProgressIndicator(Modifier.size(20.dp), color = p.acHi, strokeWidth = 2.dp)
+                else TextButton(onClick = { addSub(sub.url) }) { Text("Обновить") }
             }
             if (sub.total > 0) {
                 val left = (sub.total - sub.used).coerceAtLeast(0)
-                Text("ОСТАЛОСЬ", color = p.mu, style = MaterialTheme.typography.labelSmall, letterSpacing = 2.sp)
-                Text(gb(left), color = p.acHi, fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.displaySmall.copy(shadow = Shadow(p.acHi.copy(alpha = 0.7f), blurRadius = 18f)))
-                Text("из ${gb(sub.total)}" + if (sub.expire > 0) ", до ${DateFormat.getDateInstance().format(Date(sub.expire * 1000))}" else "",
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(gb(left), color = p.acHi, fontFamily = Mono, fontWeight = FontWeight.Medium,
+                        style = MaterialTheme.typography.headlineLarge.copy(shadow = Shadow(p.acHi.copy(alpha = 0.35f), blurRadius = 8f)))
+                    Text("  осталось", color = p.mu, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 6.dp))
+                }
+                Text("из ${gb(sub.total)}" + if (sub.expire > 0) " · до ${DateFormat.getDateInstance().format(Date(sub.expire * 1000))}" else "",
                     color = p.mu, style = MaterialTheme.typography.bodySmall)
                 Meter(sub.used, sub.total)
-                Text(forecast(sub, left, deltas), color = p.tx, style = MaterialTheme.typography.bodyMedium)
+                Text(forecast(sub, left, deltas), color = p.tx.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall)
                 if (deltas.size >= 2) UsageBars(deltas)
             }
         }
@@ -629,14 +628,14 @@ class MainActivity : ComponentActivity() {
     private fun UsageBars(deltas: List<Pair<String, Long>>) {
         val p = P
         val last = deltas.takeLast(14)
-        Text("РАСХОД ПО ДНЯМ", color = p.mu, style = MaterialTheme.typography.labelSmall, letterSpacing = 2.sp)
-        Canvas(Modifier.fillMaxWidth().height(48.dp)) {
+        Text("Расход по дням", color = p.mu, style = MaterialTheme.typography.labelMedium)
+        Canvas(Modifier.fillMaxWidth().height(40.dp)) {
             val mx = last.maxOf { it.second }.coerceAtLeast(1L).toFloat()
             val bw = size.width / 14f
             last.forEachIndexed { i, d ->
-                val h = size.height * (d.second / mx).coerceAtLeast(0.03f)
-                drawRect(Brush.verticalGradient(listOf(p.acHi, p.ac2), size.height - h, size.height),
-                    Offset(size.width - (last.size - i) * bw + bw * 0.15f, size.height - h), Size(bw * 0.7f, h))
+                val h = size.height * (d.second / mx).coerceAtLeast(0.04f)
+                drawRect(if (i == last.lastIndex) p.acHi else p.mu.copy(alpha = 0.35f),
+                    Offset(size.width - (last.size - i) * bw + bw * 0.2f, size.height - h), Size(bw * 0.6f, h))
             }
         }
     }
@@ -645,8 +644,8 @@ class MainActivity : ComponentActivity() {
     private fun Meter(used: Long, total: Long) {
         val p = P
         val frac = (used.toFloat() / total).coerceIn(0.02f, 1f)
-        Box(Modifier.fillMaxWidth().height(6.dp).clip(CutCornerShape(3.dp)).background(p.ln)) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(frac).background(Brush.horizontalGradient(listOf(p.ac, p.ac2))))
+        Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(p.ln)) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(frac).background(p.acHi))
         }
     }
 
@@ -656,19 +655,19 @@ class MainActivity : ComponentActivity() {
     private fun Servers(goAdd: () -> Unit) {
         val p = P
         val unused = tick
-        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-            Title("Серверы")
+        Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Title("Серверы", Modifier.weight(1f))
+                TextButton(onClick = ::pingAll) { Text("Пинг") }
+                TextButton(onClick = ::selectBest) { Text("Лучший") }
+            }
             if (subs.all { it.links.isEmpty() }) {
                 Text("Список пуст. Добавьте подписку, QR или ключ.", color = p.mu)
                 Spacer(Modifier.height(12.dp))
-                Button(onClick = goAdd, shape = CutS) { Text("ДОБАВИТЬ СЕРВЕР") }
+                Button(onClick = goAdd, shape = Soft) { Text("Добавить сервер") }
                 return@Column
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = ::pingAll, shape = CutS, modifier = Modifier.weight(1f)) { Text("ПИНГ", maxLines = 1) }
-                OutlinedButton(onClick = ::selectBest, shape = CutS, modifier = Modifier.weight(1f)) { Text("ЛУЧШИЙ", maxLines = 1) }
-            }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Все", "Избранные", "Обход", "Стриминг").forEachIndexed { i, l ->
                     FilterChip(selected = filter == i, onClick = { filter = i }, label = { Text(l) })
@@ -695,16 +694,15 @@ class MainActivity : ComponentActivity() {
         val p = P
         Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("> " + sub.title.uppercase(), color = p.acHi, style = MaterialTheme.typography.titleSmall,
-                    letterSpacing = 1.sp, modifier = Modifier.weight(1f))
+                Text(sub.title, color = p.tx, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 if (sub.url.isNotEmpty()) {
                     TextButton(onClick = { qrText = sub.url }) { Text("QR") }
-                    TextButton(onClick = { addSub(sub.url) }) { Text("ОБНОВИТЬ") }
+                    TextButton(onClick = { addSub(sub.url) }) { Text("Обновить") }
                 }
             }
             if (sub.total > 0) {
                 Text("${gb(sub.used)} из ${gb(sub.total)}" +
-                    if (sub.expire > 0) ", до ${DateFormat.getDateInstance().format(Date(sub.expire * 1000))}" else "",
+                    if (sub.expire > 0) " · до ${DateFormat.getDateInstance().format(Date(sub.expire * 1000))}" else "",
                     color = p.mu, style = MaterialTheme.typography.bodySmall)
                 Meter(sub.used, sub.total)
             }
@@ -718,18 +716,19 @@ class MainActivity : ComponentActivity() {
         var menu by remember { mutableStateOf(false) }
         val fav = s.stableId() in store.favs
         OutlinedCard(onClick = onClick, modifier = Modifier.fillMaxWidth().then(
-            if (sel) Modifier.shadow(10.dp, MaterialTheme.shapes.medium, ambientColor = p.acHi, spotColor = p.acHi) else Modifier),
-            colors = CardDefaults.outlinedCardColors(containerColor = if (sel) lerp(p.sf, p.ac, 0.16f) else p.sf.copy(alpha = 0.92f)),
-            border = BorderStroke(if (sel) 2.dp else 1.dp, if (sel) p.acHi else p.ln)) {
+            if (sel) Modifier.shadow(6.dp, MaterialTheme.shapes.medium, ambientColor = p.acHi.copy(alpha = 0.5f), spotColor = p.acHi.copy(alpha = 0.5f)) else Modifier),
+            colors = CardDefaults.outlinedCardColors(containerColor = if (sel) lerp(p.sf, p.ac, 0.08f) else p.sf),
+            border = BorderStroke(if (sel) 1.5.dp else 1.dp, if (sel) p.acHi else p.ln)) {
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 headlineContent = { Text(s.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 supportingContent = { Text(subtitle(s), color = p.mu, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 trailingContent = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (hasPing) Text(ping?.let { "$it мс" } ?: "нет ответа", color = pingColor(p, ping), style = MaterialTheme.typography.labelLarge)
+                        if (hasPing) Text(ping?.let { "$it мс" } ?: "нет ответа", color = pingColor(p, ping),
+                            fontFamily = Mono, style = MaterialTheme.typography.labelLarge)
                         if (actions) {
-                            IconButton(onClick = { toggleFav(s) }) { Icon(Icons.Filled.Star, "Избранное", tint = if (fav) p.warn else p.mu) }
+                            IconButton(onClick = { toggleFav(s) }) { Icon(Icons.Filled.Star, "Избранное", tint = if (fav) p.warn else p.mu.copy(alpha = 0.6f)) }
                             Box {
                                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Меню", tint = p.mu) }
                                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -753,12 +752,12 @@ class MainActivity : ComponentActivity() {
         val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val list = allServers().sortedWith(compareByDescending<Server> { it.stableId() in store.favs }.thenBy { pings[it.raw] ?: Int.MAX_VALUE })
         ModalBottomSheet(onDismissRequest = { picker = 0 }, sheetState = sheet, containerColor = p.sf) {
-            Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(if (entry) "ВХОДНОЙ СЕРВЕР (МУЛЬТИХОП)" else "ВЫБОР СЕРВЕРА", color = p.acHi,
-                    style = MaterialTheme.typography.titleMedium, letterSpacing = 2.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = ::pingAll, shape = CutS, modifier = Modifier.weight(1f)) { Text("ПИНГ") }
-                    if (!entry) OutlinedButton(onClick = { selectBest(); picker = 0 }, shape = CutS, modifier = Modifier.weight(1f)) { Text("АВТОВЫБОР") }
+            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (entry) "Входной сервер (мультихоп)" else "Выбор сервера", color = p.tx,
+                        style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = ::pingAll) { Text("Пинг") }
+                    if (!entry) TextButton(onClick = { selectBest(); picker = 0 }) { Text("Автовыбор") }
                 }
                 LazyColumn(Modifier.heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(list, key = { it.raw }) { s ->
@@ -778,23 +777,23 @@ class MainActivity : ComponentActivity() {
     private fun AddScreen(goServers: () -> Unit) {
         val p = P
         var text by remember { mutableStateOf("") }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Title("Добавить")
-            Text("Вставьте ссылку подписки (https://…), ключи vless://, vmess://, trojan://, ss://, socks://, wireguard://, hysteria2://, JSON-конфиг или содержимое подписки.",
+            Text("Ссылка подписки, ключи vless, vmess, trojan, ss, socks, wireguard, hysteria2, JSON-конфиг или содержимое подписки.",
                 color = p.mu, style = MaterialTheme.typography.bodyMedium)
             OutlinedTextField(value = text, onValueChange = { text = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
-                placeholder = { Text("https://… или vless://…", color = p.mu) })
-            Button(onClick = { addFrom(text); text = ""; goServers() }, shape = CutS, modifier = Modifier.fillMaxWidth()) { Text("ИМПОРТИРОВАТЬ") }
+                label = { Text("Ссылка или ключ") })
+            Button(onClick = { addFrom(text); text = ""; goServers() }, shape = Soft, modifier = Modifier.fillMaxWidth()) { Text("Импортировать") }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) FilledTonalButton(onClick = {
+                if (packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) OutlinedButton(onClick = {
                     scanner.launch(ScanOptions().setBeepEnabled(false).setPrompt("Наведите камеру на QR-код"))
-                }, shape = CutS, modifier = Modifier.weight(1f)) { Text("QR", maxLines = 1) }
-                FilledTonalButton(onClick = {
+                }, shape = Soft, modifier = Modifier.weight(1f)) { Text("Скан QR", maxLines = 1) }
+                OutlinedButton(onClick = {
                     val cb = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                     cb.primaryClip?.getItemAt(0)?.text?.toString()?.let { addFrom(it); goServers() }
-                }, shape = CutS, modifier = Modifier.weight(1f)) { Text("ИЗ БУФЕРА", maxLines = 1) }
-                OutlinedButton(onClick = { exportAll() }, shape = CutS, modifier = Modifier.weight(1f)) { Text("ЭКСПОРТ", maxLines = 1) }
+                }, shape = Soft, modifier = Modifier.weight(1f)) { Text("Из буфера", maxLines = 1) }
+                OutlinedButton(onClick = { exportAll() }, shape = Soft, modifier = Modifier.weight(1f)) { Text("Экспорт", maxLines = 1) }
             }
         }
     }
@@ -806,7 +805,7 @@ class MainActivity : ComponentActivity() {
         val ao by State.alwaysOn.collectAsState()
         val ld by State.lockdown.collectAsState()
         val names = Accents.map { it.first } + (if (Build.VERSION.SDK_INT >= 31) listOf("Material You") else emptyList())
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Title("Настройки")
             Panel {
@@ -819,8 +818,8 @@ class MainActivity : ComponentActivity() {
             }
             Panel {
                 Label("Обои главного экрана")
-                Seg(listOf("Нет", "Синтвейв", "Город", "Фото"), wallMode) { setWall(it) }
-                FilledTonalButton(onClick = { pickWallpaper() }, shape = CutS, modifier = Modifier.fillMaxWidth()) { Text("ВЫБРАТЬ ФОТО ИЗ ГАЛЕРЕИ") }
+                Seg(listOf("Нет", "Горизонт", "Город", "Фото"), wallMode) { setWall(it) }
+                OutlinedButton(onClick = { pickWallpaper() }, shape = Soft, modifier = Modifier.fillMaxWidth()) { Text("Выбрать фото из галереи") }
                 Text("Затемнение: $wallDim%", color = p.mu, style = MaterialTheme.typography.bodySmall)
                 Slider(value = wallDim.toFloat(), onValueChange = { wallDim = it.toInt() },
                     onValueChangeFinished = { store.wallDim = wallDim }, valueRange = 0f..90f)
@@ -828,11 +827,11 @@ class MainActivity : ComponentActivity() {
             Panel {
                 Label("Kill switch")
                 Seg(listOf("Выкл", "Мягкий"), store.killMode) { cfg { killMode = it } }
-                Text("Мягкий: если туннель оборвался, трафик блокируется, пока ядро не переподключится. Исключения: приложения «Кроме выбранных».",
+                Text("Мягкий: если туннель оборвался, трафик блокируется, пока ядро не переподключится. Исключения: приложения из режима «Кроме выбранных».",
                     color = p.mu, style = MaterialTheme.typography.bodySmall)
                 ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     headlineContent = { Text("Жёсткий: Always-on VPN в системе") },
-                    supportingContent = { Text("Always-on: ${if (ao) "вкл" else "выкл/нет данных"}, блокировка без VPN: ${if (ld) "вкл" else "выкл/нет данных"}. Включается в настройках Android.") },
+                    supportingContent = { Text("Always-on: ${if (ao) "вкл" else "выкл или нет данных"}, блокировка без VPN: ${if (ld) "вкл" else "выкл или нет данных"}. Включается в настройках Android.") },
                     modifier = Modifier.clickable { startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) })
             }
             Panel {
@@ -842,10 +841,10 @@ class MainActivity : ComponentActivity() {
                 SwitchItem("Восстанавливать после потери сети", "Если вы включали VPN сами", store.autoRestore) { cfg { autoRestore = it }; syncWatch() }
                 ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     headlineContent = { Text("При запуске приложений (${store.autoApps.size})") },
-                    supportingContent = { Text("Нужен доступ к статистике использования: ${if (hasUsageAccess()) "разрешён" else "не разрешён, нажмите на строку ниже"}") },
+                    supportingContent = { Text("Нужен доступ к статистике использования: ${if (hasUsageAccess()) "разрешён" else "не разрешён"}") },
                     modifier = Modifier.clickable { appsDlg = 3 })
                 if (!hasUsageAccess()) OutlinedButton(onClick = { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) },
-                    shape = CutS, modifier = Modifier.fillMaxWidth()) { Text("ДАТЬ ДОСТУП К СТАТИСТИКЕ") }
+                    shape = Soft, modifier = Modifier.fillMaxWidth()) { Text("Дать доступ к статистике") }
                 Text("Для слежения запускается служба с постоянным уведомлением.", color = p.mu, style = MaterialTheme.typography.bodySmall)
             }
             Panel {
@@ -853,7 +852,7 @@ class MainActivity : ComponentActivity() {
                 SwitchItem("Защита от утечки IPv6", "IPv6-трафик направляется в туннель", store.ipv6Guard) { cfg { ipv6Guard = it } }
                 SwitchItem("Блокировщик рекламы и трекеров", "Базовый список доменов", store.adblock) { cfg { adblock = it } }
                 SwitchItem("Автовыбор лучшего сервера", "По пингу при каждом подключении", store.autoBest) { cfg { autoBest = it } }
-                SwitchItem("Мультихоп (цепочка из 2 серверов)", "Трафик идёт через входной, затем через выбранный сервер", store.hopOn) { cfg { hopOn = it } }
+                SwitchItem("Мультихоп", "Трафик идёт через входной сервер, затем через выбранный", store.hopOn) { cfg { hopOn = it } }
                 if (store.hopOn) ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     headlineContent = { Text("Входной сервер") },
                     supportingContent = { Text(store.hop?.let(LinkParser::parse)?.name ?: "не выбран") },
@@ -868,7 +867,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             Panel {
-                Label("Подписка")
+                Label("Подписка и данные")
                 ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     headlineContent = { Text("User-Agent") }, supportingContent = { Text(ua) },
                     modifier = Modifier.clickable { showUa = true })
@@ -878,7 +877,8 @@ class MainActivity : ComponentActivity() {
                     headlineContent = { Text("Экспорт ключей") }, supportingContent = { Text("Поделиться ссылками и подписками") },
                     modifier = Modifier.clickable { exportAll() })
             }
-            Text("THRESHOLD 0.1 // CYBER", color = p.mu, style = MaterialTheme.typography.labelSmall, letterSpacing = 2.sp)
+            Text("Threshold 0.1", color = p.mu, style = MaterialTheme.typography.labelSmall)
+            Spacer(Modifier.height(8.dp))
         }
     }
 
@@ -905,23 +905,19 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Label(t: String) =
-        Text(t.uppercase(), color = P.acHi, style = MaterialTheme.typography.labelMedium, letterSpacing = 2.sp)
+    private fun Label(t: String) = Text(t, color = P.mu, style = MaterialTheme.typography.labelLarge)
 
     @Composable
-    private fun Title(t: String) {
-        val p = P
-        Text("// " + t.uppercase(), color = p.acHi, letterSpacing = 2.sp,
-            style = MaterialTheme.typography.headlineSmall.copy(shadow = Shadow(color = p.acHi.copy(alpha = 0.8f), blurRadius = 18f)),
-            fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp, bottom = 12.dp))
-    }
+    private fun Title(t: String, modifier: Modifier = Modifier) =
+        Text(t, color = P.tx, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Medium,
+            modifier = modifier.padding(top = 20.dp, bottom = 12.dp))
 
     @Composable
     private fun Panel(content: @Composable ColumnScope.() -> Unit) {
         val p = P
         OutlinedCard(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, p.ln),
-            colors = CardDefaults.outlinedCardColors(containerColor = p.sf.copy(alpha = 0.92f))) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+            colors = CardDefaults.outlinedCardColors(containerColor = p.sf)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
         }
     }
 
@@ -939,7 +935,7 @@ class MainActivity : ComponentActivity() {
         var chosen by remember { mutableStateOf(when (which) { 1 -> store.bypass; 2 -> store.onlyApps; else -> store.autoApps }) }
         AlertDialog(
             onDismissRequest = { appsDlg = 0 },
-            title = { Text(when (which) { 1 -> "Приложения мимо VPN"; 2 -> "Только через VPN"; else -> "Запуск приложения → подключение" }) },
+            title = { Text(when (which) { 1 -> "Приложения мимо VPN"; 2 -> "Только через VPN"; else -> "Запуск приложения запускает VPN" }) },
             confirmButton = {
                 TextButton(onClick = {
                     when (which) {
@@ -949,7 +945,7 @@ class MainActivity : ComponentActivity() {
                     }
                     appsDlg = 0; tick++
                     if (which == 3) syncWatch() else if (State.connected.value) startVpn()
-                }) { Text("ГОТОВО") }
+                }) { Text("Готово") }
             },
             text = {
                 LazyColumn {
@@ -976,7 +972,7 @@ class MainActivity : ComponentActivity() {
                     Text("Некоторые провайдеры отдают подписку только известным клиентам. Укажите значение из инструкции провайдера.",
                         style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true)
-                    Text("Быстрый выбор:", style = MaterialTheme.typography.labelSmall)
+                    Text("Быстрый выбор", style = MaterialTheme.typography.labelMedium)
                     listOf("Happ/2.7.0/Android", "v2rayNG/1.10.20", "v2raytun/android", "INCY/1.0 (Android)", "Streisand").forEach { q ->
                         AssistChip(onClick = { text = q }, label = { Text(q) })
                     }
@@ -986,7 +982,7 @@ class MainActivity : ComponentActivity() {
                 TextButton(onClick = {
                     store.userAgent = text; ua = store.userAgent; showUa = false
                     subs.filter { it.url.isNotEmpty() }.forEach { addSub(it.url) }
-                }) { Text("СОХРАНИТЬ") }
+                }) { Text("Сохранить") }
             },
         )
     }
@@ -996,8 +992,8 @@ class MainActivity : ComponentActivity() {
         val bmp = remember(text) { qrBitmap(text) }
         AlertDialog(
             onDismissRequest = { qrText = null }, title = { Text("QR-код") },
-            confirmButton = { TextButton(onClick = { qrText = null }) { Text("ЗАКРЫТЬ") } },
-            dismissButton = { TextButton(onClick = { share(text) }) { Text("ПОДЕЛИТЬСЯ") } },
+            confirmButton = { TextButton(onClick = { qrText = null }) { Text("Закрыть") } },
+            dismissButton = { TextButton(onClick = { share(text) }) { Text("Поделиться") } },
             text = {
                 if (bmp != null) Image(bmp.asImageBitmap(), "QR", Modifier.fillMaxWidth().aspectRatio(1f))
                 else Text("Ключ слишком длинный для QR-кода. Используйте «Поделиться».")
@@ -1008,9 +1004,9 @@ class MainActivity : ComponentActivity() {
     private fun SpeedRow(label: String, r: Net.Speed?) {
         val p = P
         Column {
-            Text(label.uppercase(), color = p.acHi, style = MaterialTheme.typography.labelMedium, letterSpacing = 2.sp)
-            Text(if (r == null) "нет данных" else "↓ %.1f Мбит/с   ↑ %.1f Мбит/с   пинг %d мс".format(r.down, r.up, r.ping),
-                color = p.tx, style = MaterialTheme.typography.bodyMedium)
+            Text(label, color = p.mu, style = MaterialTheme.typography.labelMedium)
+            Text(if (r == null) "нет данных" else "↓ %.1f  ↑ %.1f Мбит/с · пинг %d мс".format(r.down, r.up, r.ping),
+                color = p.tx, fontFamily = Mono, style = MaterialTheme.typography.bodyMedium)
         }
     }
 
@@ -1020,14 +1016,14 @@ class MainActivity : ComponentActivity() {
         val busy = spBusy
         AlertDialog(
             onDismissRequest = { speedDlg = false }, title = { Text("Тест скорости") },
-            confirmButton = { TextButton(onClick = { speedDlg = false }) { Text("ЗАКРЫТЬ") } },
+            confirmButton = { TextButton(onClick = { speedDlg = false }) { Text("Закрыть") } },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     SpeedRow("Без VPN", spDirect)
                     SpeedRow("Через VPN", spVpn)
                     if (busy != null) Text(busy, color = p.acHi)
-                    OutlinedButton(onClick = { runSpeed(false) }, shape = CutS, modifier = Modifier.fillMaxWidth()) { Text("ИЗМЕРИТЬ БЕЗ VPN") }
-                    Button(onClick = { runSpeed(true) }, shape = CutS, enabled = State.connected.value, modifier = Modifier.fillMaxWidth()) { Text("ИЗМЕРИТЬ ЧЕРЕЗ VPN") }
+                    OutlinedButton(onClick = { runSpeed(false) }, shape = Soft, modifier = Modifier.fillMaxWidth()) { Text("Измерить без VPN") }
+                    Button(onClick = { runSpeed(true) }, shape = Soft, enabled = State.connected.value, modifier = Modifier.fillMaxWidth()) { Text("Измерить через VPN") }
                 }
             })
     }
@@ -1036,10 +1032,10 @@ class MainActivity : ComponentActivity() {
     private fun IpRow(label: String, i: Net.IpInfo?) {
         val p = P
         Column {
-            Text(label.uppercase(), color = p.acHi, style = MaterialTheme.typography.labelMedium, letterSpacing = 2.sp)
+            Text(label, color = p.mu, style = MaterialTheme.typography.labelMedium)
             if (i == null) Text("нет данных", color = p.mu, style = MaterialTheme.typography.bodyMedium)
             else {
-                Text("${i.ip}  ${i.place}", color = p.tx, style = MaterialTheme.typography.bodyMedium)
+                Text("${i.ip}  ${i.place}", color = p.tx, fontFamily = Mono, style = MaterialTheme.typography.bodyMedium)
                 Text(i.org + if (i.flags.isNotEmpty()) " · " + i.flags.joinToString(", ") else "", color = p.mu, style = MaterialTheme.typography.bodySmall)
             }
         }
@@ -1052,9 +1048,9 @@ class MainActivity : ComponentActivity() {
         val v = r.vpn
         AlertDialog(
             onDismissRequest = { ipDlg = false }, title = { Text("Проверка IP и утечек") },
-            confirmButton = { TextButton(onClick = { ipDlg = false }) { Text("ЗАКРЫТЬ") } },
+            confirmButton = { TextButton(onClick = { ipDlg = false }) { Text("Закрыть") } },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     IpRow("Без VPN", r.direct)
                     IpRow("Через VPN", v)
                     Text(when {
@@ -1064,11 +1060,11 @@ class MainActivity : ComponentActivity() {
                         "дата-центр" in v.flags -> "IP чистый; это адрес дата-центра, как у большинства VPN"
                         else -> "IP чистый"
                     }, color = p.tx, style = MaterialTheme.typography.bodyMedium)
-                    Text("DNS: запросы идут через туннель (настроено). IPv6: ${if (store.ipv6Guard) "направлен в туннель" else "не защищён"}.",
+                    Text("DNS: запросы идут через туннель (по настройке). IPv6: ${if (store.ipv6Guard) "направлен в туннель" else "не защищён"}.",
                         color = p.mu, style = MaterialTheme.typography.bodySmall)
                     Text("WebRTC проверяется только в браузере, например на browserleaks.com/webrtc.", color = p.mu, style = MaterialTheme.typography.bodySmall)
                     if (checking) Text("Проверяю…", color = p.acHi)
-                    Button(onClick = { runIpCheck() }, shape = CutS, modifier = Modifier.fillMaxWidth()) { Text("ПРОВЕРИТЬ СНОВА") }
+                    Button(onClick = { runIpCheck() }, shape = Soft, modifier = Modifier.fillMaxWidth()) { Text("Проверить снова") }
                 }
             })
     }
@@ -1080,10 +1076,10 @@ class MainActivity : ComponentActivity() {
         val df = remember { java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.getDefault()) }
         AlertDialog(
             onDismissRequest = { histDlg = false }, title = { Text("История подключений") },
-            confirmButton = { TextButton(onClick = { histDlg = false }) { Text("ЗАКРЫТЬ") } },
+            confirmButton = { TextButton(onClick = { histDlg = false }) { Text("Закрыть") } },
             text = {
                 if (list.isEmpty()) Text("Пока пусто", color = p.mu)
-                else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                else LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(list) { s ->
                         Column {
                             Text(s.server, maxLines = 1, overflow = TextOverflow.Ellipsis)
