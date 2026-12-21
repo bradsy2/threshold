@@ -42,7 +42,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
@@ -195,6 +197,7 @@ class MainActivity : ComponentActivity() {
     private var wallMode by mutableIntStateOf(2)
     private var wallDim by mutableIntStateOf(35)
     private var tick by mutableIntStateOf(0)
+    private var addMode by mutableStateOf(false)     // the Add screen is shown inside the Servers tab
     private var picker by mutableIntStateOf(0)       // 1 = pick server, 2 = pick multihop entry server
     private var appsDlg by mutableIntStateOf(0)      // 1 = bypass, 2 = only through VPN, 3 = auto-connect triggers
     private var qrText by mutableStateOf<String?>(null)
@@ -267,6 +270,7 @@ class MainActivity : ComponentActivity() {
         var tab by rememberSaveable { mutableIntStateOf(0) }
         val cur by State.currentLink.collectAsState()
         LaunchedEffect(cur) { cur?.let { if (it != selected) selected = it } }
+        BackHandler(enabled = addMode) { addMode = false }
         Box(Modifier.fillMaxSize().background(p.bg)) {
             // a very faint tint at the top is the only decoration of the background
             Box(Modifier.fillMaxWidth().height(380.dp).background(Brush.verticalGradient(listOf(p.bg2, Color.Transparent))))
@@ -275,18 +279,16 @@ class MainActivity : ComponentActivity() {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                     Box(Modifier.widthIn(max = 560.dp).fillMaxHeight()) {
                         when (tab) {
-                            0 -> Home { tab = 1 }
-                            1 -> Servers { tab = 2 }
-                            2 -> AddScreen { tab = 1 }
+                            0 -> Home { tab = 1; addMode = true }
+                            1 -> if (addMode) AddScreen { addMode = false } else Servers { addMode = true }
                             else -> SettingsScreen()
                         }
                     }
                 }
                 HorizontalDivider(color = p.ln)
                 NavigationBar(containerColor = p.sf) {
-                    listOf("Главная" to Icons.Filled.Home, "Серверы" to Icons.Filled.Menu,
-                        "Добавить" to Icons.Filled.Add, "Настройки" to Icons.Filled.Settings).forEachIndexed { i, (label, icon) ->
-                        NavigationBarItem(selected = tab == i, onClick = { tab = i },
+                    listOf("Главная" to Icons.Filled.Home, "Серверы" to Icons.Filled.Menu, "Настройки" to Icons.Filled.Settings).forEachIndexed { i, (label, icon) ->
+                        NavigationBarItem(selected = tab == i, onClick = { if (i == 1) addMode = false; tab = i },
                             icon = { Icon(icon, label) },
                             label = { Text(label, fontSize = 11.sp, maxLines = 1) },
                             colors = NavigationBarItemDefaults.colors(selectedIconColor = p.acHi, selectedTextColor = p.acHi,
@@ -658,6 +660,7 @@ class MainActivity : ComponentActivity() {
         Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Title("Серверы", Modifier.weight(1f))
+                IconButton(onClick = goAdd) { Icon(Icons.Filled.Add, "Добавить сервер", tint = p.tx) }
                 TextButton(onClick = ::pingAll) { Text("Пинг") }
                 TextButton(onClick = ::selectBest) { Text("Лучший") }
             }
@@ -779,7 +782,10 @@ class MainActivity : ComponentActivity() {
         var text by remember { mutableStateOf("") }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Title("Добавить")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = goServers) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад", tint = p.tx) }
+                Title("Добавить")
+            }
             Text("Ссылка подписки, ключи vless, vmess, trojan, ss, socks, wireguard, hysteria2, JSON-конфиг или содержимое подписки.",
                 color = p.mu, style = MaterialTheme.typography.bodyMedium)
             OutlinedTextField(value = text, onValueChange = { text = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
