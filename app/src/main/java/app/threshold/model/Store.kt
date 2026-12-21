@@ -53,10 +53,10 @@ class Store(ctx: Context) {
         get() = getI("accent", 0)
         set(v) = putI("accent", v)
     var wallMode: Int
-        get() = getI("wall", 0)
+        get() = getI("wall", 2)
         set(v) = putI("wall", v)
     var wallDim: Int
-        get() = getI("walldim", 40)
+        get() = getI("walldim", 35)
         set(v) = putI("walldim", v)
     var selectedId: String?
         get() = p.getString("selid", null)
