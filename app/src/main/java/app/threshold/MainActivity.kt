@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
@@ -210,6 +211,8 @@ class MainActivity : ComponentActivity() {
     private var wallDim by mutableIntStateOf(35)
     private var tick by mutableIntStateOf(0)
     private var addMode by mutableStateOf(false)     // the Add screen is shown inside the Servers tab
+    private var paramsDlg by mutableStateOf(false)
+    private var subDlg by mutableStateOf(false)
     private var picker by mutableIntStateOf(0)       // 1 = pick server, 2 = pick multihop entry server
     private var appsDlg by mutableIntStateOf(0)      // 1 = bypass, 2 = only through VPN, 3 = auto-connect triggers
     private var qrText by mutableStateOf<String?>(null)
@@ -316,6 +319,8 @@ class MainActivity : ComponentActivity() {
         if (speedDlg) SpeedDialog()
         if (ipDlg) IpDialog()
         if (histDlg) HistoryDialog()
+        if (paramsDlg) ParamsSheet()
+        if (subDlg) SubSheet()
     }
 
     // ----- wallpapers: muted, built from the current accent -----
@@ -431,13 +436,8 @@ class MainActivity : ComponentActivity() {
             Spacer(Modifier.height(12.dp))
             Protection(on)
             Spacer(Modifier.height(12.dp))
-            subs.firstOrNull { selected in it.links && it.url.isNotEmpty() }?.let { SubCard(it); Spacer(Modifier.height(12.dp)) }
-            ParamsCard()
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { speedDlg = true }, shape = Soft, modifier = Modifier.weight(1.25f)) { Text("Тест скорости", maxLines = 1) }
-                OutlinedButton(onClick = { ipDlg = true; runIpCheck() }, shape = Soft, modifier = Modifier.weight(1f)) { Text("Проверка IP", maxLines = 1) }
-            }
+            subs.firstOrNull { selected in it.links && it.url.isNotEmpty() }?.let { SubCompact(it); Spacer(Modifier.height(12.dp)) }
+            ParamsRow()
             Spacer(Modifier.height(20.dp))
         }
     }
@@ -569,6 +569,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** One quiet line on the home screen; the details (pills, IP, speed test) live in the dialog. */
     @Composable
     private fun Protection(on: Boolean) {
         val p = P
@@ -580,18 +581,28 @@ class MainActivity : ComponentActivity() {
             known.all { it == true } -> "Всё в порядке" to p.good
             else -> "Проверяю…" to p.mu
         }
-        Column(Modifier.fillMaxWidth().clip(Soft).clickable { ipDlg = true; if (State.connected.value) runIpCheck() },
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Защита", color = p.mu, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                Text(summary.first, color = summary.second, style = MaterialTheme.typography.labelLarge)
+        OutlinedCard(onClick = { ipDlg = true; if (State.connected.value) runIpCheck() }, modifier = Modifier.fillMaxWidth(),
+            border = BorderStroke(1.dp, p.ln), colors = CardDefaults.outlinedCardColors(containerColor = p.sf)) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(summary.second))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Защита", color = p.mu, style = MaterialTheme.typography.labelMedium)
+                    Text(summary.first, color = summary.second, style = MaterialTheme.typography.titleSmall)
+                }
+                Text("Подробнее", color = p.mu, style = MaterialTheme.typography.labelLarge)
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatusPill("IP", l.ip, "скрыт", "не скрыт", on)
-                StatusPill("DNS", l.dns, "в туннеле", "утечка", on)
-                StatusPill("IPv6", l.ipv6, "защищён", "утечка", on)
-                if (on && bypassActive()) StatusPill("Обход", true, "активен", "", on)
-            }
+        }
+    }
+
+    @Composable
+    private fun ProtectionPills(on: Boolean) {
+        val l = leaks
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatusPill("IP", l.ip, "скрыт", "не скрыт", on)
+            StatusPill("DNS", l.dns, "в туннеле", "утечка", on)
+            StatusPill("IPv6", l.ipv6, "защищён", "утечка", on)
+            if (on && bypassActive()) StatusPill("Обход", true, "активен", "", on)
         }
     }
 
@@ -614,12 +625,12 @@ class MainActivity : ComponentActivity() {
 
 
     @Composable
-    private fun ParamsCard() {
+    private fun ParamsContent() {
         val p = P
         val unused = tick
         val mode = store.splitMode
         val n = if (mode == 2) store.onlyApps.size else store.bypass.size
-        Panel {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Label("Режим")
             Seg(listOf("Обычный", "Игры", "Стриминг"), store.profile) { cfg { profile = it } }
             when (store.profile) {
@@ -946,6 +957,90 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+
+    // ----- home: compact summaries that open details -----
+
+    @Composable
+    private fun ParamsRow() {
+        val p = P
+        val unused = tick
+        val mode = store.splitMode
+        val n = if (mode == 2) store.onlyApps.size else store.bypass.size
+        val profile = listOf("Обычный", "Игры", "Стриминг")[store.profile.coerceIn(0, 2)]
+        val split = when (mode) {
+            0 -> "все приложения"
+            1 -> if (n == 0) "исключения не выбраны" else "мимо VPN: $n"
+            else -> if (n == 0) "приложения не выбраны" else "только $n через VPN"
+        }
+        OutlinedCard(onClick = { paramsDlg = true }, modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, p.ln),
+            colors = CardDefaults.outlinedCardColors(containerColor = p.sf)) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Параметры", color = p.mu, style = MaterialTheme.typography.labelMedium)
+                    Text("$profile · $split", color = p.tx, style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text("Изменить", color = p.acHi, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+
+    @Composable
+    private fun ParamsSheet() {
+        val p = P
+        val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(onDismissRequest = { paramsDlg = false }, sheetState = sheet, containerColor = p.sf) {
+            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("Параметры подключения", color = p.tx, style = MaterialTheme.typography.titleMedium)
+                ParamsContent()
+            }
+        }
+    }
+
+    /** Short subscription card for the home screen; tap for the full details with the daily usage chart. */
+    @Composable
+    private fun SubCompact(sub: Sub) {
+        val p = P
+        OutlinedCard(onClick = { subDlg = true }, modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, p.ln),
+            colors = CardDefaults.outlinedCardColors(containerColor = p.sf)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(sub.title, color = p.mu, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                    if (refreshing) CircularProgressIndicator(Modifier.size(18.dp), color = p.acHi, strokeWidth = 2.dp)
+                    else IconButton(onClick = { addSub(sub.url) }, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Filled.Refresh, "Обновить", tint = p.mu)
+                    }
+                }
+                if (sub.total > 0) {
+                    val left = (sub.total - sub.used).coerceAtLeast(0)
+                    val g = gb(left)
+                    val frac = left.toFloat() / sub.total
+                    val lvl = when { frac < 0.1f -> p.bad; frac < 0.25f -> p.warn; else -> p.acHi }
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(g.substringBeforeLast(' '), color = lvl, fontFamily = Mono, fontWeight = FontWeight.Medium, fontSize = 36.sp,
+                            style = MaterialTheme.typography.displaySmall.copy(shadow = Shadow(lvl.copy(alpha = 0.35f), blurRadius = 8f)))
+                        Text(" " + g.substringAfterLast(' '), color = p.mu, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 5.dp))
+                        Spacer(Modifier.weight(1f))
+                        Text("осталось", color = p.mu, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 6.dp))
+                    }
+                    Meter(frac, lvl)
+                    Text(forecast(sub, left, usageDeltas(sub)), color = p.tx.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall)
+                } else Text("Нет данных о трафике", color = p.mu, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+
+    @Composable
+    private fun SubSheet() {
+        val p = P
+        val sub = subs.firstOrNull { selected in it.links && it.url.isNotEmpty() }
+        if (sub == null) { subDlg = false; return }
+        val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(onDismissRequest = { subDlg = false }, sheetState = sheet, containerColor = p.sf) {
+            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp)) { SubCard(sub) }
+        }
+    }
+
     // ----- shared pieces -----
 
     @Composable
@@ -1119,11 +1214,14 @@ class MainActivity : ComponentActivity() {
         val p = P
         val r = ipRes
         val v = r.vpn
+        val on by State.connected.collectAsState()
         AlertDialog(
-            onDismissRequest = { ipDlg = false }, title = { Text("Проверка IP и утечек") },
+            onDismissRequest = { ipDlg = false }, title = { Text("Защита и проверки") },
             confirmButton = { TextButton(onClick = { ipDlg = false }) { Text("Закрыть") } },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ProtectionPills(on)
+                    HorizontalDivider(color = p.ln)
                     IpRow("Без VPN", r.direct)
                     IpRow("Через VPN", v)
                     Text(when {
@@ -1133,11 +1231,11 @@ class MainActivity : ComponentActivity() {
                         "дата-центр" in v.flags -> "IP чистый; это адрес дата-центра, как у большинства VPN"
                         else -> "IP чистый"
                     }, color = p.tx, style = MaterialTheme.typography.bodyMedium)
-                    Text("DNS: запросы идут через туннель (по настройке). IPv6: ${if (store.ipv6Guard) "направлен в туннель" else "не защищён"}.",
+                    Text("DNS: запросы идут через туннель (по настройке). IPv6: ${if (store.ipv6Guard) "направлен в туннель" else "не защищён"}. WebRTC проверяется только в браузере, например на browserleaks.com/webrtc.",
                         color = p.mu, style = MaterialTheme.typography.bodySmall)
-                    Text("WebRTC проверяется только в браузере, например на browserleaks.com/webrtc.", color = p.mu, style = MaterialTheme.typography.bodySmall)
                     if (checking) Text("Проверяю…", color = p.acHi)
-                    Button(onClick = { runIpCheck() }, shape = Soft, modifier = Modifier.fillMaxWidth()) { Text("Проверить снова") }
+                    Button(onClick = { runIpCheck() }, shape = Soft, modifier = Modifier.fillMaxWidth()) { Text("Проверить IP") }
+                    OutlinedButton(onClick = { ipDlg = false; speedDlg = true }, shape = Soft, modifier = Modifier.fillMaxWidth()) { Text("Тест скорости") }
                 }
             })
     }
@@ -1228,8 +1326,8 @@ class MainActivity : ComponentActivity() {
         val avg = recent.average()
         val days = (left / avg).toInt()
         val untilExp = if (sub.expire > 0) ((sub.expire * 1000 - System.currentTimeMillis()) / 86_400_000L).toInt() else null
-        return if (untilExp != null && days >= untilExp) "Трафика хватит до конца подписки (в среднем ${gb(avg.toLong())}/день)"
-        else "Хватит примерно на $days дн. (в среднем ${gb(avg.toLong())}/день)"
+        return if (untilExp != null && days >= untilExp) "Хватит до конца подписки · ${gb(avg.toLong())}/день"
+        else "Хватит примерно на $days дн. · ${gb(avg.toLong())}/день"
     }
 
     private fun isStream(s: Server) = Regex("(?i)stream|стрим|netflix|youtube|video|\\btv\\b").containsMatchIn(s.name)

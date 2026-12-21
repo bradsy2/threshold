@@ -73,3 +73,7 @@ Near-black flat surfaces with hairline outlines and a very faint accent tint at 
 
 ## Home polish
 Readable server name with a protocol badge instead of the raw config line; coloured, labelled protection statuses (IP hidden / DNS in tunnel / IPv6 protected); remaining traffic as the hero number with a thick gradient bar and a highlighted forecast; segmented controls with a filled, softly glowing active segment; shorter split-tunnel captions and a prominent "choose apps" action; primary "Speed test" and secondary "Check IP"; tighter vertical rhythm; custom Servers tab icon.
+
+## Disconnect and a lighter home screen
+- VPN teardown: the core is stopped on a worker thread with a 4 s limit, then the service closes its own TUN descriptor and the copy handed to the core, so Android no longer keeps the VPN "active" after the power button.
+- Home shows only essentials: status, power button, ping and speed, server, one protection line, one subscription card, one parameters row. Modes and split tunneling open in a sheet; pills, IP check and speed test live in the protection dialog; the daily usage chart opens from the subscription card.

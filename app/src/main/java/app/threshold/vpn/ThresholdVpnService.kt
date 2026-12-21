@@ -34,16 +34,18 @@ object State {
 
 class ThresholdVpnService : VpnService() {
     private var tun: ParcelFileDescriptor? = null
+    private var xfd = -1                      // raw copy of the TUN descriptor that the core owns
     private val engine by lazy { XrayEngine(this) }
     private val store by lazy { Store(this) }
     private var server: Server? = null
-    private var config = ""
     private var port = 0
     private var sessionStart = 0L
     private var down = 0L
     private var up = 0L
     private var tick = 0
     private var fails = 0
+    private val worker = Executors.newSingleThreadExecutor()      // start/stop run one at a time, never on the main thread
+    private val stopper = Executors.newCachedThreadPool()         // lets us wait for the core with a time limit
     private val sampler = Executors.newSingleThreadScheduledExecutor()
     private val watchdog = Executors.newSingleThreadScheduledExecutor()
     private var sampleTask: ScheduledFuture<*>? = null
@@ -51,25 +53,25 @@ class ThresholdVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP -> { store.wantOn = false; stop(); return START_NOT_STICKY }
-            ACTION_TOGGLE -> if (State.connected.value) { store.wantOn = false; stop(); return START_NOT_STICKY }
-            ACTION_NEXT -> { next(); return START_STICKY }
+            ACTION_STOP -> { store.wantOn = false; worker.execute { stop() }; return START_NOT_STICKY }
+            ACTION_TOGGLE -> if (State.connected.value) { store.wantOn = false; worker.execute { stop() }; return START_NOT_STICKY }
+            ACTION_NEXT -> { worker.execute { next() }; return START_STICKY }
         }
         // No explicit link: started by the system (Always-on VPN), a widget, or after a restart.
         val link = intent?.getStringExtra(EXTRA_LINK) ?: store.lastServer
         val s = link?.let(LinkParser::parse)
         if (link == null || s == null) { stopSelf(); return START_NOT_STICKY }
         store.wantOn = true
-        start(s, link)
+        worker.execute { start(s, link) }
         return START_STICKY
     }
 
+    @Synchronized
     private fun start(s: Server, raw: String) {
         State.error.value = null
         stopTimers()
         recordSession()
-        runCatching { engine.stop() }
-        tun?.close(); tun = null
+        teardown()   // switching servers: shut the previous core and every descriptor down first
         try {
             val b = Builder().setSession("Threshold").setMtu(store.mtu)
                 .addAddress("172.19.0.1", 30).addRoute("0.0.0.0", 0).addDnsServer("1.1.1.1")
@@ -87,8 +89,8 @@ class ThresholdVpnService : VpnService() {
             }
             tun = b.establish() ?: error("VPN permission was not granted")
             port = 20000 + java.util.Random().nextInt(40000)
-            config = buildConfig(s)
-            engine.start(config, tun!!.dup().detachFd(), ::protect)
+            xfd = tun!!.dup().detachFd()
+            engine.start(buildConfig(s), xfd, ::protect)
 
             server = s
             sessionStart = System.currentTimeMillis()
@@ -144,13 +146,24 @@ class ThresholdVpnService : VpnService() {
             if (++fails >= 3) {
                 State.reconnecting.value = true
                 fails = 0
-                val s = server ?: return
-                runCatching { engine.stop() }
-                runCatching { engine.start(buildConfig(s), tun!!.dup().detachFd(), ::protect) }
+                reconnectEngine()
             }
         }
     }
 
+    @Synchronized
+    private fun reconnectEngine() {
+        val s = server ?: return
+        val t = tun ?: return
+        runCatching { stopper.submit(Runnable { try { engine.stop() } catch (e: Throwable) { } }).get(4, TimeUnit.SECONDS) }
+        closeCoreFd()
+        runCatching {
+            xfd = t.dup().detachFd()
+            engine.start(buildConfig(s), xfd, ::protect)
+        }
+    }
+
+    @Synchronized
     private fun next() {
         val all = Store(this).loadSubs().flatMap { it.links }
             .mapNotNull { r -> LinkParser.parse(r)?.let { r to it } }.filter { it.second.proto != "tuic" }
@@ -174,28 +187,49 @@ class ThresholdVpnService : VpnService() {
         sessionStart = 0
     }
 
+    /**
+     * Stops the core (waiting at most 4 s), then closes every descriptor that keeps the TUN alive.
+     * The core holds its own copy of the descriptor; if it does not close it, Android keeps showing the VPN as active.
+     */
+    private fun teardown() {
+        runCatching { stopper.submit(Runnable { try { engine.stop() } catch (e: Throwable) { } }).get(4, TimeUnit.SECONDS) }
+        closeCoreFd()
+        tun?.close(); tun = null
+    }
+
+    private fun closeCoreFd() {
+        val fd = xfd
+        xfd = -1
+        if (fd < 0) return
+        runCatching {
+            // closes the descriptor only if it still points at the TUN device (the core may have closed it already)
+            if (android.system.Os.readlink("/proc/self/fd/$fd").contains("tun")) ParcelFileDescriptor.adoptFd(fd).close()
+        }
+    }
+
+    @Synchronized
     private fun stop() {
         stopTimers()
         recordSession()
-        runCatching { engine.stop() }
-        tun?.close(); tun = null
+        State.connected.value = false
         State.measure = null
         State.socksPort = 0
         State.speed.value = 0L to 0L
         State.history.value = emptyList()
         State.currentLink.value = null
         State.reconnecting.value = false
+        teardown()
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
-        State.connected.value = false
         ThresholdWidget.refresh(this)
         stopSelf()
     }
 
-    override fun onRevoke() = stop()
+    override fun onRevoke() { worker.execute { stop() } }
 
     override fun onDestroy() {
-        stop()
-        sampler.shutdownNow(); watchdog.shutdownNow()
+        stopTimers()
+        runCatching { teardown() }
+        worker.shutdown(); sampler.shutdownNow(); watchdog.shutdownNow(); stopper.shutdown()
         super.onDestroy()
     }
 
