@@ -77,3 +77,8 @@ Readable server name with a protocol badge instead of the raw config line; colou
 ## Disconnect and a lighter home screen
 - VPN teardown: the core is stopped on a worker thread with a 4 s limit, then the service closes its own TUN descriptor and the copy handed to the core, so Android no longer keeps the VPN "active" after the power button.
 - Home shows only essentials: status, power button, ping and speed, server, one protection line, one subscription card, one parameters row. Modes and split tunneling open in a sheet; pills, IP check and speed test live in the protection dialog; the daily usage chart opens from the subscription card.
+
+## Distribution and polish
+- Splash screen (androidx splashscreen), first-run welcome, app shortcut "Вкл/выкл VPN", haptic feedback on the power button, cross-fade between tabs, predictive back, version 1.0.<build>.
+- Speed: server list cached with derivedStateOf, reflection lookups cached, baseline profile (+ profileinstaller), R8 release build.
+- In-app updates from the GitHub release (Settings, Приложение) and an install sheet for Downloader by AFTVnews: direct link `https://github.com/bradsy2/threshold/releases/latest/download/Threshold.apk`, QR, a place for an aftv.news short code, step-by-step instructions. The repository must be public for TV downloads and the update check.

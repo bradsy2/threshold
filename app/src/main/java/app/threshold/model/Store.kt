@@ -58,6 +58,15 @@ class Store(ctx: Context) {
     var wallDim: Int
         get() = getI("walldim", 40)
         set(v) = putI("walldim", v)
+    var downloaderCode: String
+        get() = p.getString("dlcode", "") ?: ""
+        set(v) { p.edit().putString("dlcode", v).apply() }
+    var onboarded: Boolean
+        get() = getB("onboarded", false)
+        set(v) = putB("onboarded", v)
+    var lastUpdateCheck: Long
+        get() = p.getLong("updcheck", 0L)
+        set(v) { p.edit().putLong("updcheck", v).apply() }
     var selectedId: String?
         get() = p.getString("selid", null)
         set(v) { p.edit().putString("selid", v).apply() }

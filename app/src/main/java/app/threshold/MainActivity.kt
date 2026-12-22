@@ -25,6 +25,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -79,7 +80,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
@@ -89,6 +92,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.pm.PackageInfoCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import app.threshold.model.*
 import app.threshold.vpn.Notifier
@@ -197,6 +202,7 @@ private fun pingColor(p: Pal, ping: Int?): Color = when {
 class MainActivity : ComponentActivity() {
     private val store by lazy { Store(this) }
     private var subs by mutableStateOf(listOf<Sub>())
+    private val allServersCache by derivedStateOf { subs.flatMap { it.links.mapNotNull(LinkParser::parse) } }
     private var selected by mutableStateOf<String?>(null)
     private var pings by mutableStateOf(mapOf<String, Int?>())
     private var showApps by mutableStateOf(false)
@@ -212,6 +218,14 @@ class MainActivity : ComponentActivity() {
     private var tick by mutableIntStateOf(0)
     private var addMode by mutableStateOf(false)     // the Add screen is shown inside the Servers tab
     private var paramsDlg by mutableStateOf(false)
+    private var tvDlg by mutableStateOf(false)
+    private var onboard by mutableStateOf(false)
+    private var updateInfo by mutableStateOf<UpdateInfo?>(null)
+    private var updProgress by mutableIntStateOf(-1)
+    private val appVersion by lazy {
+        val pi = packageManager.getPackageInfo(packageName, 0)
+        "${pi.versionName ?: ""} (сборка ${PackageInfoCompat.getLongVersionCode(pi)})"
+    }
     private var subDlg by mutableStateOf(false)
     private var picker by mutableIntStateOf(0)       // 1 = pick server, 2 = pick multihop entry server
     private var appsDlg by mutableIntStateOf(0)      // 1 = bypass, 2 = only through VPN, 3 = auto-connect triggers
@@ -241,6 +255,7 @@ class MainActivity : ComponentActivity() {
     private val pickImage = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(::saveWallpaper) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 33 && savedInstanceState == null) notifPerm.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         subs = store.loadSubs()
@@ -255,7 +270,9 @@ class MainActivity : ComponentActivity() {
         wallDim = store.wallDim
         loadWallpaper()
         syncWatch()
-        if (savedInstanceState == null) intent?.data?.toString()?.let(::addFrom)
+        onboard = !store.onboarded && subs.isEmpty()
+        if (System.currentTimeMillis() - store.lastUpdateCheck > 12 * 3_600_000L) checkUpdate(false)
+        if (savedInstanceState == null) handleIntent(intent)
         val now = System.currentTimeMillis()
         subs.filter { it.url.isNotEmpty() && now - it.updated > it.intervalH * 3_600_000L }.forEach { addSub(it.url) }
         setContent {
@@ -274,7 +291,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        intent.data?.toString()?.let(::addFrom)
+        handleIntent(intent)
     }
 
     // ---------- UI ----------
@@ -293,10 +310,12 @@ class MainActivity : ComponentActivity() {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                     Box(Modifier.widthIn(max = 560.dp).fillMaxHeight()) {
-                        when (tab) {
+                        Crossfade(targetState = tab, animationSpec = tween(180), label = "tab") { t ->
+                        when (t) {
                             0 -> Home { tab = 1; addMode = true }
                             1 -> if (addMode) AddScreen { addMode = false } else Servers { addMode = true }
                             else -> SettingsScreen()
+                        }
                         }
                     }
                 }
@@ -321,6 +340,10 @@ class MainActivity : ComponentActivity() {
         if (histDlg) HistoryDialog()
         if (paramsDlg) ParamsSheet()
         if (subDlg) SubSheet()
+        if (tvDlg) TvSheet()
+        if (onboard) Onboarding(
+            onStart = { onboard = false; store.onboarded = true; tab = 1; addMode = true },
+            onSkip = { onboard = false; store.onboarded = true })
     }
 
     // ----- wallpapers: muted, built from the current accent -----
@@ -409,6 +432,7 @@ class MainActivity : ComponentActivity() {
                 Text("Threshold", color = p.tx, style = MaterialTheme.typography.titleMedium)
             }
             Spacer(Modifier.height(20.dp))
+            updateInfo?.let { Spacer(Modifier.height(12.dp)); UpdateBanner(it) }
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(if (on) "Подключено" else "Отключено", color = statusColor,
                     style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Medium)
@@ -457,10 +481,11 @@ class MainActivity : ComponentActivity() {
         val p = P
         val ring by animateColorAsState(if (on) p.acHi else p.ln, label = "ring")
         val glyph by animateColorAsState(if (on) p.acHi else p.mu, label = "glyph")
+        val haptic = LocalHapticFeedback.current
         Box(Modifier.size(184.dp), contentAlignment = Alignment.Center) {
             if (on) Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(p.acHi.copy(alpha = 0.16f), Color.Transparent)), CircleShape))
             Box(Modifier.size(124.dp).clip(CircleShape).background(p.sf)
-                .border(if (on) 2.dp else 1.dp, ring, CircleShape).focusGlow(CircleShape, p.acHi).clickable(onClick = onClick),
+                .border(if (on) 2.dp else 1.dp, ring, CircleShape).focusGlow(CircleShape, p.acHi).clickable { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onClick() },
                 contentAlignment = Alignment.Center) {
                 Canvas(Modifier.size(40.dp)) {
                     val w = 4.dp.toPx()
@@ -952,7 +977,20 @@ class MainActivity : ComponentActivity() {
                     headlineContent = { Text("Экспорт ключей") }, supportingContent = { Text("Поделиться ссылками и подписками") },
                     modifier = Modifier.clickable { exportAll() })
             }
-            Text("Threshold 0.1", color = p.mu, style = MaterialTheme.typography.labelSmall)
+            Panel {
+                Label("Приложение")
+                ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    headlineContent = { Text("Версия") }, supportingContent = { Text(appVersion) })
+                ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    headlineContent = { Text(if (updateInfo != null) "Установить обновление" else "Проверить обновление") },
+                    supportingContent = { Text(updateInfo?.let { "Доступна сборка ${it.build}" } ?: "Загрузка с GitHub") },
+                    modifier = Modifier.clickable { if (updateInfo != null) installUpdate() else checkUpdate(true) })
+                ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    headlineContent = { Text("Установка на ТВ") },
+                    supportingContent = { Text("Downloader by AFTVnews: ссылка, QR, инструкция") },
+                    modifier = Modifier.clickable { tvDlg = true })
+            }
+            Text("Threshold $appVersion", color = p.mu, style = MaterialTheme.typography.labelSmall)
             Spacer(Modifier.height(8.dp))
         }
     }
@@ -1038,6 +1076,99 @@ class MainActivity : ComponentActivity() {
         val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(onDismissRequest = { subDlg = false }, sheetState = sheet, containerColor = p.sf) {
             Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp)) { SubCard(sub) }
+        }
+    }
+
+    // ----- distribution, updates, first run -----
+
+    @Composable
+    private fun UpdateBanner(info: UpdateInfo) {
+        val p = P
+        Surface(shape = Soft, color = lerp(p.sf, p.ac, 0.12f), border = BorderStroke(1.dp, p.acHi.copy(alpha = 0.5f)),
+            modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Доступно обновление", color = p.tx, style = MaterialTheme.typography.titleSmall)
+                    Text(if (updProgress >= 0) "Загрузка $updProgress%" else "Сборка ${info.build}", color = p.mu,
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                Button(onClick = { installUpdate() }, shape = Soft, enabled = updProgress < 0) { Text("Установить") }
+            }
+        }
+    }
+
+    /** Install on Android TV / Fire TV with Downloader by AFTVnews: direct link, QR and short code. */
+    @Composable
+    private fun TvSheet() {
+        val p = P
+        val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val bmp = remember { qrBitmap(Release.APK_URL) }
+        var code by remember { mutableStateOf(store.downloaderCode) }
+        ModalBottomSheet(onDismissRequest = { tvDlg = false }, sheetState = sheet, containerColor = p.sf) {
+            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Установка на ТВ", color = p.tx, style = MaterialTheme.typography.titleMedium)
+                Text("Android TV и Fire TV: через приложение Downloader by AFTVnews.", color = p.mu, style = MaterialTheme.typography.bodyMedium)
+                Label("Прямая ссылка")
+                Text(Release.APK_URL, color = p.tx, fontFamily = Mono, style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager)
+                            .setPrimaryClip(android.content.ClipData.newPlainText("Threshold", Release.APK_URL))
+                        toast("Ссылка скопирована")
+                    }, shape = Soft, modifier = Modifier.weight(1f)) { Text("Копировать") }
+                    OutlinedButton(onClick = { share(Release.APK_URL) }, shape = Soft, modifier = Modifier.weight(1f)) { Text("Поделиться") }
+                }
+                if (bmp != null) Image(bmp.asImageBitmap(), "QR", Modifier.size(150.dp).align(Alignment.CenterHorizontally))
+                HorizontalDivider(color = p.ln)
+                Label("Короткий код для Downloader")
+                Text("Вводить длинную ссылку пультом неудобно. Создайте короткую ссылку на aftv.news из ссылки выше: Downloader принимает её цифровой номер. Сохраните номер здесь, чтобы он был под рукой.",
+                    color = p.mu, style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(value = code, onValueChange = { code = it.filter(Char::isDigit); store.downloaderCode = code },
+                    singleLine = true, label = { Text("Номер или код") }, modifier = Modifier.fillMaxWidth())
+                if (code.isNotEmpty()) Text("Введите в Downloader: $code", color = p.acHi, fontFamily = Mono, style = MaterialTheme.typography.titleMedium)
+                HorizontalDivider(color = p.ln)
+                Label("Как установить")
+                Text("1. Установите Downloader by AFTVnews из магазина приложений ТВ.\n" +
+                    "2. Разрешите ему установку: Android TV — Настройки, Настройки устройства, Безопасность и ограничения, Неизвестные источники. " +
+                    "Fire TV — Настройки, Мой Fire TV, Параметры разработчика, Установка из неизвестных источников.\n" +
+                    "3. В Downloader введите ссылку или код, нажмите Go, затем Install.\n" +
+                    "Дальше приложение обновляется само: Настройки, Приложение, Проверить обновление.",
+                    color = p.tx.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+
+    @Composable
+    private fun Feature(title: String, sub: String) {
+        val p = P
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(p.acHi))
+            Spacer(Modifier.width(14.dp))
+            Column {
+                Text(title, color = p.tx, style = MaterialTheme.typography.titleSmall)
+                Text(sub, color = p.mu, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+
+    @Composable
+    private fun Onboarding(onStart: () -> Unit, onSkip: () -> Unit) {
+        val p = P
+        Column(Modifier.fillMaxSize().background(p.bg).statusBarsPadding().navigationBarsPadding().padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Spacer(Modifier.weight(1f))
+            Image(painterResource(R.drawable.logo), null, Modifier.size(88.dp).clip(RoundedCornerShape(20.dp)))
+            Spacer(Modifier.height(20.dp))
+            Text("Threshold", color = p.tx, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Medium)
+            Text("Быстрый и спокойный VPN-клиент на ядре Xray", color = p.mu, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(28.dp))
+            Feature("Reality, VLESS и другие протоколы", "Подписки, ключи и QR-коды")
+            Feature("Раздельное туннелирование и kill switch", "Вы решаете, что идёт через VPN")
+            Feature("Телефон и Android TV", "Один APK, установка через Downloader")
+            Spacer(Modifier.weight(1f))
+            Button(onClick = onStart, shape = Soft, modifier = Modifier.fillMaxWidth()) { Text("Добавить подписку") }
+            TextButton(onClick = onSkip) { Text("Позже") }
         }
     }
 
@@ -1462,6 +1593,45 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
+    private fun handleIntent(i: Intent?) {
+        if (i == null) return
+        if (i.action == "app.threshold.TOGGLE") { if (State.connected.value) stopVpn() else connect(); return }
+        i.data?.toString()?.let(::addFrom)
+    }
+
+    private fun checkUpdate(manual: Boolean) {
+        store.lastUpdateCheck = System.currentTimeMillis()
+        Thread {
+            val info = Updater.latest()
+            val cur = Updater.installedBuild(this)
+            runOnUiThread {
+                updateInfo = if (info != null && info.build > cur) info else null
+                if (manual) toast(when {
+                    info == null -> "Не удалось проверить обновления"
+                    info.build > cur -> "Доступна сборка ${info.build}"
+                    else -> "У вас последняя версия"
+                })
+            }
+        }.start()
+    }
+
+    private fun installUpdate() {
+        if (updProgress >= 0) return
+        if (!Updater.canInstall(this)) {
+            toast("Разрешите установку приложений из Threshold")
+            startActivity(Updater.allowIntent(this))
+            return
+        }
+        updProgress = 0
+        Thread {
+            val f = Updater.download(this) { pr -> runOnUiThread { updProgress = pr } }
+            runOnUiThread {
+                updProgress = -1
+                if (f != null) Updater.install(this, f) else toast("Не удалось скачать обновление")
+            }
+        }.start()
+    }
+
     private fun toast(t: String) = runOnUiThread { Toast.makeText(this, t, Toast.LENGTH_SHORT).show() }
 
     private fun gb(b: Long) = "%.1f ГБ".format(b / 1_073_741_824.0)
@@ -1538,7 +1708,7 @@ class MainActivity : ComponentActivity() {
         if (State.connected.value) startVpn()
     }
 
-    private fun allServers() = subs.flatMap { it.links.mapNotNull(LinkParser::parse) }
+    private fun allServers(): List<Server> = allServersCache
 
     private fun pingAll() = allServers().forEach { s ->
         pool.execute { val ms = Net.ping(s.host, s.port); runOnUiThread { pings = pings + (s.raw to ms) } }

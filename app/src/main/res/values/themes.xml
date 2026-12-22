@@ -1,5 +1,10 @@
 <resources>
     <style name="Theme.Threshold" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#0A0714</item>
+        <item name="android:windowBackground">#08090B</item>
+    </style>
+    <style name="Theme.Threshold.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#08090B</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/logo</item>
+        <item name="postSplashScreenTheme">@style/Theme.Threshold</item>
     </style>
 </resources>

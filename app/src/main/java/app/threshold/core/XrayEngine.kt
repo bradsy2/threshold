@@ -5,18 +5,21 @@ import android.provider.Settings
 import android.system.Os
 import android.util.Base64
 import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Method
 import java.lang.reflect.Proxy
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Xray-core through libv2ray.aar (2dust/AndroidLibXrayLite), which CI puts into app/libs.
  * The library is called by reflection so the project compiles with any version of the AAR;
- * if the API differs, the error lists the methods that do exist.
+ * method lookups are cached because the speed sampler calls the core every second.
  *
  * Data path: apps -> TUN (VpnService) -> Xray "tun" inbound -> outbound to the server.
  */
 class XrayEngine(private val context: Context) : Engine {
     private var controller: Any? = null
+    private val methods = ConcurrentHashMap<String, Method>()
 
     override fun start(configJson: String, tunFd: Int, protect: (Int) -> Boolean) {
         // Some builds read the TUN fd from this variable when the Go runtime starts.
@@ -59,13 +62,18 @@ class XrayEngine(private val context: Context) : Engine {
         return (call(c, c.javaClass, "queryStats", tag, direction) as Number).toLong()
     }
 
-    /** Calls a public method by name; extra trailing arguments are dropped if the method takes fewer. */
+    /** Finds a public method by name; extra trailing arguments are dropped if the method takes fewer. */
+    private fun find(type: Class<*>, name: String, argc: Int): Method =
+        methods.getOrPut(type.name + "#" + name + "/" + argc) {
+            val ms = type.methods.filter { it.name == name }
+            ms.firstOrNull { it.parameterCount == argc }
+                ?: ms.filter { it.parameterCount < argc }.maxByOrNull { it.parameterCount }
+                ?: throw IllegalStateException("В libv2ray нет метода $name. Есть: " +
+                    type.methods.map { it.name }.distinct().sorted().joinToString())
+        }
+
     private fun call(owner: Any?, type: Class<*>, name: String, vararg args: Any?): Any? {
-        val ms = type.methods.filter { it.name == name }
-        val m = ms.firstOrNull { it.parameterCount == args.size }
-            ?: ms.filter { it.parameterCount < args.size }.maxByOrNull { it.parameterCount }
-            ?: throw IllegalStateException("В libv2ray нет метода $name. Есть: " +
-                type.methods.map { it.name }.distinct().sorted().joinToString())
+        val m = find(type, name, args.size)
         val conv = m.parameterTypes.mapIndexed { i, t ->
             val a = args[i]
             when {
