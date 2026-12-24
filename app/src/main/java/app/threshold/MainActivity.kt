@@ -1109,6 +1109,8 @@ class MainActivity : ComponentActivity() {
         val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val bmp = remember { qrBitmap(Release.APK_URL) }
         var code by remember { mutableStateOf(store.downloaderCode.ifEmpty { Release.DL_CODE }) }
+        var linkMsg by remember { mutableStateOf<String?>(null) }
+        var checkingLink by remember { mutableStateOf(false) }
         ModalBottomSheet(onDismissRequest = { tvDlg = false }, sheetState = sheet, containerColor = p.sf) {
             Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1124,6 +1126,24 @@ class MainActivity : ComponentActivity() {
                     }, shape = Soft, modifier = Modifier.weight(1f)) { Text("Копировать") }
                     OutlinedButton(onClick = { share(Release.APK_URL) }, shape = Soft, modifier = Modifier.weight(1f)) { Text("Поделиться") }
                 }
+                OutlinedButton(onClick = {
+                    if (!checkingLink) {
+                        checkingLink = true; linkMsg = null
+                        Thread {
+                            val c = Updater.checkLink()
+                            runOnUiThread {
+                                checkingLink = false
+                                linkMsg = when {
+                                    c == 200 || c == 206 -> "Ссылка работает: Downloader сможет скачать файл"
+                                    c == 404 -> "Ошибка 404: репозиторий закрыт или релиза ещё нет. Сделайте репозиторий публичным (GitHub: Settings, Danger Zone, Change visibility) и дождитесь зелёной сборки"
+                                    c == -1 -> "Нет соединения с GitHub"
+                                    else -> "Сервер ответил кодом $c"
+                                }
+                            }
+                        }.start()
+                    }
+                }, shape = Soft, modifier = Modifier.fillMaxWidth()) { Text(if (checkingLink) "Проверяю…" else "Проверить ссылку") }
+                linkMsg?.let { Text(it, color = p.tx.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall) }
                 if (bmp != null) Image(bmp.asImageBitmap(), "QR", Modifier.size(150.dp).align(Alignment.CenterHorizontally))
                 HorizontalDivider(color = p.ln)
                 Label("Короткий код для Downloader")

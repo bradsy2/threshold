@@ -62,6 +62,16 @@ object Updater {
         out
     } catch (e: Exception) { null }
 
+    /** HTTP status of the public APK link for an anonymous client (what Downloader sees); -1 if unreachable. */
+    fun checkLink(): Int = try {
+        val c = URL(Release.APK_URL).openConnection() as HttpURLConnection
+        c.connectTimeout = 8000; c.readTimeout = 8000; c.instanceFollowRedirects = true
+        c.setRequestProperty("Range", "bytes=0-0"); c.setRequestProperty("User-Agent", "Threshold")
+        val code = c.responseCode
+        c.disconnect()
+        code
+    } catch (e: Exception) { -1 }
+
     fun canInstall(ctx: Context) = ctx.packageManager.canRequestPackageInstalls()
 
     fun allowIntent(ctx: Context) =

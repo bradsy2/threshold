@@ -45,6 +45,7 @@ class ThresholdVpnService : VpnService() {
     private var up = 0L
     private var tick = 0
     private var fails = 0
+    private var flat = true                  // config layout the running core accepted
     private val worker = Executors.newSingleThreadExecutor()      // start/stop run one at a time, never on the main thread
     private val stopper = Executors.newCachedThreadPool()         // lets us wait for the core with a time limit
     private val sampler = Executors.newSingleThreadScheduledExecutor()
@@ -92,8 +93,11 @@ class ThresholdVpnService : VpnService() {
             }
             tun = b.establish() ?: error("VPN permission was not granted")
             port = 20000 + java.util.Random().nextInt(40000)
-            xfd = tun!!.dup().detachFd()
-            engine.start(buildConfig(s), xfd, ::protect)
+            try { startCore(s, true) } catch (first: Throwable) {
+                // an older core build may still expect the vnext / servers layout: retry once
+                runCatching { stopper.submit(Runnable { try { engine.stop() } catch (e: Throwable) { } }).get(4, TimeUnit.SECONDS) }
+                try { startCore(s, false) } catch (second: Throwable) { throw first }
+            }
 
             server = s
             sessionStart = System.currentTimeMillis()
@@ -121,9 +125,16 @@ class ThresholdVpnService : VpnService() {
         }
     }
 
-    private fun buildConfig(s: Server): String {
+    private fun startCore(s: Server, useFlat: Boolean) {
+        closeCoreFd()
+        xfd = tun!!.dup().detachFd()
+        engine.start(buildConfig(s, useFlat), xfd, ::protect)
+        flat = useFlat
+    }
+
+    private fun buildConfig(s: Server, useFlat: Boolean = flat): String {
         val hop = if (store.hopOn) store.hop?.let(LinkParser::parse) else null
-        return XrayConfig.build(s, XrayConfig.Opts(store.fragment, store.mtu, store.adblock, hop, port))
+        return XrayConfig.build(s, XrayConfig.Opts(store.fragment, store.mtu, store.adblock, hop, port, useFlat))
     }
 
     private fun sample() {

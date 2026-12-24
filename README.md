@@ -87,3 +87,6 @@ Readable server name with a protocol badge instead of the raw config line; colou
 Core library is loaded in the background at app start and initialised once per process; no waiting for a core that is not running; the UI shows "Подключение…" with a spinner at once; autoselect reuses pings younger than two minutes (and refreshes them shortly after launch); ping timeout 1.2 s.
 ## Downloader code
 Set `Release.DL_CODE` in `model/Updater.kt` to the digits of your aftv.news short link (it points at the permanent `latest/download/Threshold.apk` URL, so it never changes between builds).
+
+## Xray config layout
+Newer Xray cores removed `vnext` / `servers`; configs now use flat `settings`. The service tries the flat layout first and falls back to the legacy one for older cores. The install sheet has a "check link" button that tests the APK link as an anonymous client (a private repository gives 404 to Downloader).

@@ -12,7 +12,7 @@ import org.json.JSONObject
  */
 object XrayConfig {
     class Opts(val fragment: Boolean = false, val mtu: Int = 1500, val adblock: Boolean = false,
-               val hop: Server? = null, val socksPort: Int = 0)
+               val hop: Server? = null, val socksPort: Int = 0, val flat: Boolean = true)
 
     private val ADS = listOf("doubleclick.net", "googlesyndication.com", "googleadservices.com", "adservice.google.com",
         "google-analytics.com", "googletagmanager.com", "googletagservices.com", "adnxs.com", "adsrvr.org", "taboola.com",
@@ -56,11 +56,11 @@ object XrayConfig {
         if (s.proto == "tuic") throw IllegalStateException("TUIC не поддерживается ядром Xray")
         if (s.proto == "json") return fromJson(s.raw, o)
         val outs = JSONArray()
-        val out = outbound(s, "proxy")
+        val out = outbound(s, "proxy", o.flat)
         val hop = o.hop
         if (hop != null && hop.raw != s.raw && hop.proto != "json" && hop.proto != "tuic") {
             setDialer(out, "entry")                       // exit server is reached through the entry server
-            outs.put(out).put(outbound(hop, "entry"))
+            outs.put(out).put(outbound(hop, "entry", o.flat))
         } else {
             if (o.fragment) setDialer(out, "fragment")
             outs.put(out)
@@ -84,7 +84,20 @@ object XrayConfig {
         return cfg.toString()
     }
 
-    private fun outbound(s: Server, tag: String): JSONObject {
+    /**
+     * Newer Xray builds want {"address","port","id",...} directly in "settings"; the vnext / servers arrays were removed.
+     * Older builds still need the arrays, so the app can build either layout.
+     */
+    private fun flatten(out: JSONObject) {
+        val st = out.optJSONObject("settings") ?: return
+        val first = st.optJSONArray("vnext")?.optJSONObject(0) ?: st.optJSONArray("servers")?.optJSONObject(0) ?: return
+        val flat = JSONObject().put("address", first.opt("address")).put("port", first.opt("port"))
+        first.optJSONArray("users")?.optJSONObject(0)?.let { u -> u.keys().forEach { k -> flat.put(k, u.get(k)) } }
+        listOf("password", "method").forEach { k -> if (first.has(k)) flat.put(k, first.get(k)) }
+        out.put("settings", flat)
+    }
+
+    private fun outbound(s: Server, tag: String, flat: Boolean = true): JSONObject {
         val p = s.params
         fun opt(k: String) = p[k]?.takeIf { it.isNotEmpty() }
         val net = (opt("type") ?: "tcp").let { if (it == "splithttp") "xhttp" else it }
@@ -157,6 +170,7 @@ object XrayConfig {
                 JSONArray().put(srv.put("method", opt("method") ?: "aes-256-gcm").put("password", s.secret))))
         }
         if (s.proto in listOf("vless", "vmess", "trojan")) out.put("streamSettings", stream)
+        if (flat && s.proto in listOf("vless", "vmess", "trojan", "socks", "ss")) flatten(out)
         return out
     }
 }
