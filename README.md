@@ -82,3 +82,8 @@ Readable server name with a protocol badge instead of the raw config line; colou
 - Splash screen (androidx splashscreen), first-run welcome, app shortcut "Вкл/выкл VPN", haptic feedback on the power button, cross-fade between tabs, predictive back, version 1.0.<build>.
 - Speed: server list cached with derivedStateOf, reflection lookups cached, baseline profile (+ profileinstaller), R8 release build.
 - In-app updates from the GitHub release (Settings, Приложение) and an install sheet for Downloader by AFTVnews: direct link `https://github.com/bradsy2/threshold/releases/latest/download/Threshold.apk`, QR, a place for an aftv.news short code, step-by-step instructions. The repository must be public for TV downloads and the update check.
+
+## Faster connect
+Core library is loaded in the background at app start and initialised once per process; no waiting for a core that is not running; the UI shows "Подключение…" with a spinner at once; autoselect reuses pings younger than two minutes (and refreshes them shortly after launch); ping timeout 1.2 s.
+## Downloader code
+Set `Release.DL_CODE` in `model/Updater.kt` to the digits of your aftv.news short link (it points at the permanent `latest/download/Threshold.apk` URL, so it never changes between builds).

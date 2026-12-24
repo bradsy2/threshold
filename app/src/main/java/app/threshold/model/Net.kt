@@ -45,7 +45,7 @@ object Net {
     /** TCP connect time in ms, or null if unreachable. */
     fun ping(host: String, port: Int): Int? = try {
         val t = System.nanoTime()
-        Socket().use { it.connect(InetSocketAddress(host, port), 2000) }
+        Socket().use { it.connect(InetSocketAddress(host, port), 1200) }
         ((System.nanoTime() - t) / 1_000_000).toInt()
     } catch (e: Exception) { null }
 

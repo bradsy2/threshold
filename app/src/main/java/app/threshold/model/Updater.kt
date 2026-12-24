@@ -15,6 +15,8 @@ object Release {
     const val REPO = "bradsy2/threshold"
     /** Stable direct link: what Downloader by AFTVnews (or any browser) should open. */
     const val APK_URL = "https://github.com/$REPO/releases/latest/download/Threshold.apk"
+    /** Permanent Downloader short code: the digits of your aftv.news link. The link never contains a build number, so it stays valid for every future version. */
+    const val DL_CODE = ""
     const val API = "https://api.github.com/repos/$REPO/releases/tags/latest"
 }
 

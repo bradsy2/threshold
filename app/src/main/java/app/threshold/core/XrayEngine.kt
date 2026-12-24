@@ -21,6 +21,8 @@ class XrayEngine(private val context: Context) : Engine {
     private var controller: Any? = null
     private val methods = ConcurrentHashMap<String, Method>()
 
+    private companion object { @Volatile var inited = false }
+
     override fun start(configJson: String, tunFd: Int, protect: (Int) -> Boolean) {
         // Some builds read the TUN fd from this variable when the Go runtime starts.
         runCatching { Os.setenv("xray.tun.fd", tunFd.toString(), true) }
@@ -30,7 +32,7 @@ class XrayEngine(private val context: Context) : Engine {
         val id = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: "threshold"
         val key = Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(id.toByteArray()),
             Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
-        call(null, core, "initCoreEnv", context.filesDir.absolutePath, key)
+        if (!inited) { call(null, core, "initCoreEnv", context.filesDir.absolutePath, key); inited = true }
 
         val cbType = Class.forName("libv2ray.CoreCallbackHandler")
         val handler = Proxy.newProxyInstance(cbType.classLoader, arrayOf(cbType)) { _, m, _ ->

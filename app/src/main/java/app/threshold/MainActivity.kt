@@ -216,6 +216,7 @@ class MainActivity : ComponentActivity() {
     private var wallMode by mutableIntStateOf(2)
     private var wallDim by mutableIntStateOf(35)
     private var tick by mutableIntStateOf(0)
+    private var pingAt = 0L
     private var addMode by mutableStateOf(false)     // the Add screen is shown inside the Servers tab
     private var paramsDlg by mutableStateOf(false)
     private var tvDlg by mutableStateOf(false)
@@ -270,6 +271,8 @@ class MainActivity : ComponentActivity() {
         wallDim = store.wallDim
         loadWallpaper()
         syncWatch()
+        pool.execute { runCatching { Class.forName("libv2ray.Libv2ray") } }   // loads the Go runtime before the first tap
+        window.decorView.postDelayed({ if (store.autoBest || store.profile != 0) pingAll() }, 1500)
         onboard = !store.onboarded && subs.isEmpty()
         if (System.currentTimeMillis() - store.lastUpdateCheck > 12 * 3_600_000L) checkUpdate(false)
         if (savedInstanceState == null) handleIntent(intent)
@@ -420,11 +423,12 @@ class MainActivity : ComponentActivity() {
         val on by State.connected.collectAsState()
         val err by State.error.collectAsState()
         val since by State.since.collectAsState()
+        val busy by State.connecting.collectAsState()
         LaunchedEffect(on) {
             if (on) { delay(1200); testHomePing(); runIpCheck() } else { homePing = null; leaks = Leaks() }
         }
         val s = allServers().firstOrNull { it.raw == selected }
-        val statusColor by animateColorAsState(if (on) p.acHi else p.tx, label = "status")
+        val statusColor by animateColorAsState(if (on || busy) p.acHi else p.tx, label = "status")
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Image(painterResource(R.drawable.logo), null, Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)))
@@ -434,7 +438,7 @@ class MainActivity : ComponentActivity() {
             Spacer(Modifier.height(20.dp))
             updateInfo?.let { Spacer(Modifier.height(12.dp)); UpdateBanner(it) }
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(if (on) "Подключено" else "Отключено", color = statusColor,
+                Text(if (busy) "Подключение…" else if (on) "Подключено" else "Отключено", color = statusColor,
                     style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -446,7 +450,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 Spacer(Modifier.height(16.dp))
-                PowerButton(on) { if (on) stopVpn() else connect() }
+                PowerButton(on, busy) { if (on) stopVpn() else connect() }
                 Spacer(Modifier.height(8.dp))
                 Stats(on)
             }
@@ -477,15 +481,16 @@ class MainActivity : ComponentActivity() {
 
     /** Round, calm: a hairline ring when off; a thin accent ring and a faint halo when on. */
     @Composable
-    private fun PowerButton(on: Boolean, onClick: () -> Unit) {
+    private fun PowerButton(on: Boolean, busy: Boolean, onClick: () -> Unit) {
         val p = P
         val ring by animateColorAsState(if (on) p.acHi else p.ln, label = "ring")
         val glyph by animateColorAsState(if (on) p.acHi else p.mu, label = "glyph")
         val haptic = LocalHapticFeedback.current
         Box(Modifier.size(184.dp), contentAlignment = Alignment.Center) {
             if (on) Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(p.acHi.copy(alpha = 0.16f), Color.Transparent)), CircleShape))
+            if (busy) CircularProgressIndicator(Modifier.size(134.dp), color = p.acHi, strokeWidth = 2.dp)
             Box(Modifier.size(124.dp).clip(CircleShape).background(p.sf)
-                .border(if (on) 2.dp else 1.dp, ring, CircleShape).focusGlow(CircleShape, p.acHi).clickable { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onClick() },
+                .border(if (on) 2.dp else 1.dp, ring, CircleShape).focusGlow(CircleShape, p.acHi).clickable(enabled = !busy) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onClick() },
                 contentAlignment = Alignment.Center) {
                 Canvas(Modifier.size(40.dp)) {
                     val w = 4.dp.toPx()
@@ -1103,7 +1108,7 @@ class MainActivity : ComponentActivity() {
         val p = P
         val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val bmp = remember { qrBitmap(Release.APK_URL) }
-        var code by remember { mutableStateOf(store.downloaderCode) }
+        var code by remember { mutableStateOf(store.downloaderCode.ifEmpty { Release.DL_CODE }) }
         ModalBottomSheet(onDismissRequest = { tvDlg = false }, sheetState = sheet, containerColor = p.sf) {
             Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1122,7 +1127,7 @@ class MainActivity : ComponentActivity() {
                 if (bmp != null) Image(bmp.asImageBitmap(), "QR", Modifier.size(150.dp).align(Alignment.CenterHorizontally))
                 HorizontalDivider(color = p.ln)
                 Label("Короткий код для Downloader")
-                Text("Вводить длинную ссылку пультом неудобно. Создайте короткую ссылку на aftv.news из ссылки выше: Downloader принимает её цифровой номер. Сохраните номер здесь, чтобы он был под рукой.",
+                Text("Вводить длинную ссылку пультом неудобно. Создайте короткую ссылку на aftv.news из ссылки выше: Downloader принимает её цифровой номер. Сохраните номер здесь, чтобы он был под рукой. Ссылка не содержит номера сборки, поэтому код остаётся рабочим для всех будущих обновлений.",
                     color = p.mu, style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(value = code, onValueChange = { code = it.filter(Char::isDigit); store.downloaderCode = code },
                     singleLine = true, label = { Text("Номер или код") }, modifier = Modifier.fillMaxWidth())
@@ -1575,18 +1580,26 @@ class MainActivity : ComponentActivity() {
 
     /** Pings candidates and selects the best one before connecting (autoselect, Games and Streaming profiles). */
     private fun smartPick(then: () -> Unit) {
-        toast("Выбираю лучший сервер…")
+        val all = allServers().filter { it.proto != "tuic" }
+        val cands = if (store.profile == 2) all.filter { isStream(it) }.ifEmpty { all } else all
+        // pings younger than two minutes are reused, so connecting does not wait for the network at all
+        val cached = cands.mapNotNull { s -> pings[s.raw]?.let { s.raw to it } }
+        if (System.currentTimeMillis() - pingAt < 120_000 && cached.isNotEmpty()) {
+            val best = cached.minByOrNull { it.second }!!.first
+            selected = best; store.selectedId = idOf(best)
+            then()
+            return
+        }
         Thread {
-            val all = allServers().filter { it.proto != "tuic" }
-            val cands = if (store.profile == 2) all.filter { isStream(it) }.ifEmpty { all } else all
             val latch = java.util.concurrent.CountDownLatch(cands.size)
             val res = java.util.concurrent.ConcurrentHashMap<String, Int>()
             cands.forEach { s ->
                 pool.execute { try { Net.ping(s.host, s.port)?.let { res[s.raw] = it } } finally { latch.countDown() } }
             }
-            latch.await(3, java.util.concurrent.TimeUnit.SECONDS)
+            latch.await(1500, java.util.concurrent.TimeUnit.MILLISECONDS)
             val best = res.entries.minByOrNull { it.value }?.key
             runOnUiThread {
+                pingAt = System.currentTimeMillis()
                 if (best != null) { selected = best; store.selectedId = idOf(best); pings = pings + res }
                 then()
             }
@@ -1710,8 +1723,11 @@ class MainActivity : ComponentActivity() {
 
     private fun allServers(): List<Server> = allServersCache
 
-    private fun pingAll() = allServers().forEach { s ->
-        pool.execute { val ms = Net.ping(s.host, s.port); runOnUiThread { pings = pings + (s.raw to ms) } }
+    private fun pingAll() {
+        pingAt = System.currentTimeMillis()
+        allServers().forEach { s ->
+            pool.execute { val ms = Net.ping(s.host, s.port); runOnUiThread { pings = pings + (s.raw to ms) } }
+        }
     }
 
     private fun selectBest() {

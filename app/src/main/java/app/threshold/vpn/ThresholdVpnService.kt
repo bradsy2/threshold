@@ -28,6 +28,7 @@ object State {
     val alwaysOn = MutableStateFlow(false)
     val lockdown = MutableStateFlow(false)
     val reconnecting = MutableStateFlow(false)
+    val connecting = MutableStateFlow(false)                     // between the tap and a live tunnel
     @Volatile var measure: (() -> Long)? = null
     @Volatile var socksPort: Int = 0
 }
@@ -62,6 +63,7 @@ class ThresholdVpnService : VpnService() {
         val s = link?.let(LinkParser::parse)
         if (link == null || s == null) { stopSelf(); return START_NOT_STICKY }
         store.wantOn = true
+        State.connecting.value = true      // instant feedback in the UI
         worker.execute { start(s, link) }
         return START_STICKY
     }
@@ -69,6 +71,7 @@ class ThresholdVpnService : VpnService() {
     @Synchronized
     private fun start(s: Server, raw: String) {
         State.error.value = null
+        State.connecting.value = true
         stopTimers()
         recordSession()
         teardown()   // switching servers: shut the previous core and every descriptor down first
@@ -113,6 +116,8 @@ class ThresholdVpnService : VpnService() {
         } catch (e: Throwable) {
             State.error.value = (e.cause ?: e).let { it.message ?: it.javaClass.simpleName }
             stop()
+        } finally {
+            State.connecting.value = false
         }
     }
 
@@ -192,7 +197,9 @@ class ThresholdVpnService : VpnService() {
      * The core holds its own copy of the descriptor; if it does not close it, Android keeps showing the VPN as active.
      */
     private fun teardown() {
-        runCatching { stopper.submit(Runnable { try { engine.stop() } catch (e: Throwable) { } }).get(4, TimeUnit.SECONDS) }
+        // nothing is running (first connect): skip the wait entirely
+        if (xfd >= 0 || tun != null || State.connected.value)
+            runCatching { stopper.submit(Runnable { try { engine.stop() } catch (e: Throwable) { } }).get(4, TimeUnit.SECONDS) }
         closeCoreFd()
         tun?.close(); tun = null
     }
