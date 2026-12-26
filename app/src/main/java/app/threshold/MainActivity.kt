@@ -984,6 +984,8 @@ class MainActivity : ComponentActivity() {
             }
             Panel {
                 Label("Приложение")
+                SwitchItem("Плитка в шторке открывает приложение", "Выключите, чтобы плитка включала и выключала VPN",
+                    store.tileOpensApp) { cfg { tileOpensApp = it } }
                 ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     headlineContent = { Text("Версия") }, supportingContent = { Text(appVersion) })
                 ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -1586,14 +1588,20 @@ class MainActivity : ComponentActivity() {
         checking = true
         Thread {
             val on = State.connected.value
-            val direct = Net.ipInfo(null)
-            val vpn = if (on) Net.ipInfo(Net.proxy()) else null
+            // both lookups run at the same time; reputation flags come later and only refine the result
+            val fd = pool.submit(java.util.concurrent.Callable { Net.ipQuick(null) })
+            val fv = if (on) pool.submit(java.util.concurrent.Callable { Net.ipQuick(Net.proxy()) }) else null
+            val direct = fd.get()
+            val vpn = fv?.get()
             val ipOk = if (direct == null || vpn == null) null else vpn.ip != direct.ip
             val v6 = if (on) (store.ipv6Guard || !Net.hasGlobalIpv6()) else null
             runOnUiThread {
                 ipRes = IpPair(direct, vpn)
                 leaks = Leaks(ipOk, if (on) true else null, v6)
                 checking = false
+            }
+            if (vpn != null) Net.ipDetails(Net.proxy())?.let { d ->
+                if (d.ip == vpn.ip) runOnUiThread { ipRes = IpPair(direct, d) }
             }
         }.start()
     }

@@ -52,19 +52,42 @@ object Net {
     /** Local SOCKS inbound of the running core: requests through it leave via the VPN server. */
     fun proxy(): Proxy? = State.socksPort.takeIf { it > 0 }?.let { Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", it)) }
 
-    private fun open(url: String, proxy: Proxy?): HttpURLConnection {
+    private fun open(url: String, proxy: Proxy?, connectMs: Int = 8000, readMs: Int = 10000): HttpURLConnection {
         val c = (if (proxy != null) URL(url).openConnection(proxy) else URL(url).openConnection()) as HttpURLConnection
-        c.connectTimeout = 8000; c.readTimeout = 10000
+        c.connectTimeout = connectMs; c.readTimeout = readMs
         c.setRequestProperty("User-Agent", "Threshold/0.1")
         return c
     }
 
     private fun text(url: String, proxy: Proxy?): String {
-        val c = open(url, proxy)
+        val c = open(url, proxy, 3500, 4500)
         try { return c.inputStream.bufferedReader().readText() } finally { c.disconnect() }
     }
 
-    fun ipInfo(proxy: Proxy?): IpInfo? = ipapi(proxy) ?: ipwho(proxy)
+    private val lookup = java.util.concurrent.Executors.newCachedThreadPool()
+
+    /** Basic IP and place. Three providers are asked at once and the first answer wins, so a slow or blocked one cannot stall the check. */
+    fun ipQuick(proxy: Proxy?): IpInfo? {
+        val tasks = listOf(
+            java.util.concurrent.Callable<IpInfo> { cfTrace(proxy) ?: throw IllegalStateException("no data") },
+            java.util.concurrent.Callable<IpInfo> { ipwho(proxy) ?: throw IllegalStateException("no data") },
+            java.util.concurrent.Callable<IpInfo> { ipify(proxy) ?: throw IllegalStateException("no data") })
+        return try { lookup.invokeAny(tasks, 5, java.util.concurrent.TimeUnit.SECONDS) } catch (e: Exception) { null }
+    }
+
+    /** Adds reputation flags (datacenter, VPN, Tor, abuse). Slower, so it only refines an already shown result. */
+    fun ipDetails(proxy: Proxy?): IpInfo? = ipapi(proxy)
+
+    private fun ipify(proxy: Proxy?): IpInfo? = try {
+        val o = JSONObject(text("https://api.ipify.org?format=json", proxy))
+        IpInfo(o.getString("ip"), "", "", emptyList(), false)
+    } catch (e: Exception) { null }
+
+    private fun cfTrace(proxy: Proxy?): IpInfo? = try {
+        val m = text("https://1.1.1.1/cdn-cgi/trace", proxy).lines().filter { '=' in it }
+            .associate { it.substringBefore('=') to it.substringAfter('=') }
+        IpInfo(m["ip"] ?: error("no ip"), m["loc"] ?: "", "", emptyList(), false)
+    } catch (e: Exception) { null }
 
     private fun ipapi(proxy: Proxy?): IpInfo? = try {
         val o = JSONObject(text("https://api.ipapi.is/", proxy))

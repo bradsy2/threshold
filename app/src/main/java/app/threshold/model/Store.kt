@@ -58,6 +58,10 @@ class Store(ctx: Context) {
     var wallDim: Int
         get() = getI("walldim", 40)
         set(v) = putI("walldim", v)
+    /** Quick Settings tile: true = a tap opens Threshold, false = a tap switches the VPN. */
+    var tileOpensApp: Boolean
+        get() = getB("tileopen", true)
+        set(v) = putB("tileopen", v)
     var downloaderCode: String
         get() = p.getString("dlcode", "") ?: ""
         set(v) { p.edit().putString("dlcode", v).apply() }

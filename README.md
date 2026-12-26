@@ -90,3 +90,6 @@ Set `Release.DL_CODE` in `model/Updater.kt` to the digits of your aftv.news shor
 
 ## Xray config layout
 Newer Xray cores removed `vnext` / `servers`; configs now use flat `settings`. The service tries the flat layout first and falls back to the legacy one for older cores. The install sheet has a "check link" button that tests the APK link as an anonymous client (a private repository gives 404 to Downloader).
+
+## IP check and the tile
+IP lookups ask Cloudflare trace, ipwho.is and ipify at once (first answer wins, 3.5-4.5 s timeouts), run for "without VPN" and "through VPN" in parallel, and fetch reputation flags afterwards. The Quick Settings tile opens Threshold on a tap and on a long press (setting in Приложение to make a tap switch the VPN instead).

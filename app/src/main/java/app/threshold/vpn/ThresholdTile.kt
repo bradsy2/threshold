@@ -17,13 +17,16 @@ class ThresholdTile : TileService() {
 
     private fun refresh() {
         qsTile?.apply {
-            state = if (State.connected.value) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+            val on = State.connected.value
+            state = if (on) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
             label = "Threshold"
+            if (Build.VERSION.SDK_INT >= 29) subtitle = if (on) "Подключено" else "Отключено"
             updateTile()
         }
     }
 
     override fun onClick() {
+        if (Store(this).tileOpensApp) { openApp(); return }
         try {
             if (State.connected.value) {
                 startService(Intent(this, ThresholdVpnService::class.java).setAction(ThresholdVpnService.ACTION_STOP))
