@@ -12,7 +12,7 @@ import org.json.JSONObject
  */
 object XrayConfig {
     class Opts(val fragment: Boolean = false, val mtu: Int = 1500, val adblock: Boolean = false,
-               val hop: Server? = null, val socksPort: Int = 0, val flat: Boolean = true)
+               val hop: Server? = null, val socksPort: Int = 0, val flat: Boolean = true, val fastDns: Boolean = false)
 
     private val ADS = listOf("doubleclick.net", "googlesyndication.com", "googleadservices.com", "adservice.google.com",
         "google-analytics.com", "googletagmanager.com", "googletagservices.com", "adnxs.com", "adsrvr.org", "taboola.com",
@@ -21,16 +21,20 @@ object XrayConfig {
         "ironsrc.com", "supersonicads.com", "pubmatic.com", "rubiconproject.com", "openx.net", "advertising.com",
         "an.yandex.ru", "mc.yandex.ru", "adfox.ru", "hotjar.com", "mixpanel.com", "app-measurement.com", "flurry.com")
 
+    private fun dnsConfig(dns: String, fast: Boolean): JSONObject =
+        if (fast) JSONObject().put("servers", JSONArray().put(dns).put("8.8.8.8")).put("queryStrategy", "UseIPv4")
+        else JSONObject().put("servers", JSONArray().put(dns))
+
     private fun tunInbound(mtu: Int) = JSONObject().put("tag", "tun").put("protocol", "tun")
         .put("settings", JSONObject().put("name", "xray0").put("MTU", mtu).put("userLevel", 0))
-        .put("sniffing", JSONObject().put("enabled", true).put("destOverride", JSONArray().put("http").put("tls").put("quic")))
+        .put("sniffing", JSONObject().put("enabled", true).put("destOverride", JSONArray().put("http").put("tls")))
 
     private fun socksInbound(port: Int) = JSONObject().put("tag", "socks-in").put("listen", "127.0.0.1").put("port", port)
         .put("protocol", "socks").put("settings", JSONObject().put("auth", "noauth").put("udp", false))
 
     private fun policy() = JSONObject()
         .put("levels", JSONObject().put("0", JSONObject()
-            .put("handshake", 4).put("connIdle", 300).put("uplinkOnly", 1).put("downlinkOnly", 1).put("bufferSize", 4)))
+            .put("handshake", 4).put("connIdle", 300).put("uplinkOnly", 1).put("downlinkOnly", 1)))
         .put("system", JSONObject().put("statsOutboundUplink", true).put("statsOutboundDownlink", true))
 
     private fun setDialer(out: JSONObject, tag: String) {
@@ -69,18 +73,23 @@ object XrayConfig {
         if (o.fragment) outs.put(JSONObject().put("tag", "fragment").put("protocol", "freedom").put("settings",
             JSONObject().put("fragment", JSONObject().put("packets", "tlshello").put("length", "100-200").put("interval", "10-20"))))
         if (o.adblock) outs.put(JSONObject().put("tag", "block").put("protocol", "blackhole"))
+        if (o.fastDns) outs.put(JSONObject().put("tag", "dns-out").put("protocol", "dns"))
 
         val inb = JSONArray().put(tunInbound(o.mtu))
         if (o.socksPort > 0) inb.put(socksInbound(o.socksPort))
         val cfg = JSONObject()
             .put("log", JSONObject().put("loglevel", "warning"))
             .put("stats", JSONObject())
-            .put("dns", JSONObject().put("servers", JSONArray().put(dns)))
+            .put("dns", dnsConfig(dns, o.fastDns))
             .put("policy", policy())
             .put("inbounds", inb)
             .put("outbounds", outs)
-        if (o.adblock) cfg.put("routing", JSONObject().put("domainStrategy", "AsIs").put("rules", JSONArray().put(
-            JSONObject().put("type", "field").put("domain", JSONArray(ADS.map { "domain:$it" })).put("outboundTag", "block"))))
+        val rules = JSONArray()
+        if (o.fastDns) rules.put(JSONObject().put("type", "field").put("inboundTag", JSONArray().put("tun"))
+            .put("network", "tcp,udp").put("port", "53").put("outboundTag", "dns-out"))
+        if (o.adblock) rules.put(JSONObject().put("type", "field")
+            .put("domain", JSONArray(ADS.map { "domain:$it" })).put("outboundTag", "block"))
+        if (rules.length() > 0) cfg.put("routing", JSONObject().put("domainStrategy", "AsIs").put("rules", rules))
         return cfg.toString()
     }
 

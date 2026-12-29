@@ -93,3 +93,6 @@ Newer Xray cores removed `vnext` / `servers`; configs now use flat `settings`. T
 
 ## IP check and the tile
 IP lookups ask Cloudflare trace, ipwho.is and ipify at once (first answer wins, 3.5-4.5 s timeouts), run for "without VPN" and "through VPN" in parallel, and fetch reputation flags afterwards. The Quick Settings tile opens Threshold on a tap and on a long press (setting in Приложение to make a tap switch the VPN instead).
+
+## Mobile networks
+Removed the 4 KB per-connection buffer cap and QUIC sniffing; MTU is automatic (1400 on mobile, 1500 on Wi-Fi); the core is restarted and the VPN's underlying network updated when the physical network changes; two DNS servers; optional core-side DNS (cache, IPv4 only). Operator-side throttling or blocking of the server address cannot be fixed by the client: pick another server or transport.

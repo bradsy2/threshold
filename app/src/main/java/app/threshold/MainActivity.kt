@@ -954,7 +954,7 @@ class MainActivity : ComponentActivity() {
             }
             Panel {
                 Label("Защита и серверы")
-                SwitchItem("Защита от утечки IPv6", "IPv6-трафик направляется в туннель", store.ipv6Guard) { cfg { ipv6Guard = it } }
+                SwitchItem("Защита от утечки IPv6", "IPv6 идёт в туннель. Если сайты подвисают в мобильной сети, включите «Ускоренный DNS»", store.ipv6Guard) { cfg { ipv6Guard = it } }
                 SwitchItem("Блокировщик рекламы и трекеров", "Базовый список доменов", store.adblock) { cfg { adblock = it } }
                 SwitchItem("Автовыбор лучшего сервера", "По пингу при каждом подключении", store.autoBest) { cfg { autoBest = it } }
                 SwitchItem("Мультихоп", "Трафик идёт через входной сервер, затем через выбранный", store.hopOn) { cfg { hopOn = it } }
@@ -964,11 +964,17 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.clickable { picker = 2 })
             }
             Panel {
-                Label("Мобильный интернет")
+                Label("Мобильные сети")
                 SwitchItem("Фрагментация TLS", "Помогает, если мобильный оператор режет соединение", frag) { frag = it; store.fragment = it }
-                Text("MTU", color = p.mu, style = MaterialTheme.typography.bodySmall)
-                Seg(listOf("1500", "1400", "1280"), listOf(1500, 1400, 1280).indexOf(mtuV).coerceAtLeast(0)) {
-                    val m = listOf(1500, 1400, 1280)[it]; mtuV = m; store.mtu = m
+                SwitchItem("Ускоренный DNS", "Ядро отвечает на DNS само: кэш и только IPv4. Включите, если сайты долго открываются", store.fastDns) {
+                    cfg { fastDns = it }
+                    if (State.connected.value) startVpn()
+                }
+                Text("При смене сети (Wi-Fi и мобильная) ядро перезапускается само, зависших соединений не остаётся.",
+                    color = p.mu, style = MaterialTheme.typography.bodySmall)
+                Text("MTU: авто даёт 1400 в мобильной сети и 1500 в Wi-Fi", color = p.mu, style = MaterialTheme.typography.bodySmall)
+                Seg(listOf("Авто", "1500", "1400", "1280"), listOf(0, 1500, 1400, 1280).indexOf(mtuV).coerceAtLeast(0)) {
+                    val m = listOf(0, 1500, 1400, 1280)[it]; mtuV = m; store.mtu = m
                 }
             }
             Panel {

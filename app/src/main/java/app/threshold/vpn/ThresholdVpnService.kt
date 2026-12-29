@@ -3,6 +3,10 @@ package app.threshold.vpn
 import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -40,11 +44,16 @@ class ThresholdVpnService : VpnService() {
     private val store by lazy { Store(this) }
     private var server: Server? = null
     private var port = 0
+    private var mtu = 1500
     private var sessionStart = 0L
     private var down = 0L
     private var up = 0L
     private var tick = 0
     private var fails = 0
+    private val cm by lazy { getSystemService(ConnectivityManager::class.java) }
+    private var netCb: ConnectivityManager.NetworkCallback? = null
+    private var lastNet: Network? = null
+    private var netTimer: ScheduledFuture<*>? = null
     private var flat = true                  // config layout the running core accepted
     private val worker = Executors.newSingleThreadExecutor()      // start/stop run one at a time, never on the main thread
     private val stopper = Executors.newCachedThreadPool()         // lets us wait for the core with a time limit
@@ -77,8 +86,9 @@ class ThresholdVpnService : VpnService() {
         recordSession()
         teardown()   // switching servers: shut the previous core and every descriptor down first
         try {
-            val b = Builder().setSession("Threshold").setMtu(store.mtu)
-                .addAddress("172.19.0.1", 30).addRoute("0.0.0.0", 0).addDnsServer("1.1.1.1")
+            mtu = effectiveMtu()
+            val b = Builder().setSession("Threshold").setMtu(mtu)
+                .addAddress("172.19.0.1", 30).addRoute("0.0.0.0", 0).addDnsServer("1.1.1.1").addDnsServer("8.8.8.8")
             if (store.ipv6Guard) {   // IPv6 goes into the tunnel too, so it cannot leak around the VPN
                 b.addAddress("fd00:7468:7265::1", 126)
                 b.addRoute("::", 0)
@@ -113,6 +123,7 @@ class ThresholdVpnService : VpnService() {
             val n = Notifier.vpn(this, s.name, sessionStart)
             if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             else startForeground(1, n)
+            watchNetwork()
             sampleTask = sampler.scheduleAtFixedRate({ sample() }, 1, 1, TimeUnit.SECONDS)
             // Soft kill switch: keep the TUN open (traffic is dropped) and restart the core when the tunnel dies.
             if (store.killMode == 1) dogTask = watchdog.scheduleWithFixedDelay({ dog() }, 10, 6, TimeUnit.SECONDS)
@@ -134,7 +145,7 @@ class ThresholdVpnService : VpnService() {
 
     private fun buildConfig(s: Server, useFlat: Boolean = flat): String {
         val hop = if (store.hopOn) store.hop?.let(LinkParser::parse) else null
-        return XrayConfig.build(s, XrayConfig.Opts(store.fragment, store.mtu, store.adblock, hop, port, useFlat))
+        return XrayConfig.build(s, XrayConfig.Opts(store.fragment, mtu, store.adblock, hop, port, useFlat, store.fastDns))
     }
 
     private fun sample() {
@@ -191,6 +202,48 @@ class ThresholdVpnService : VpnService() {
         start(s, raw)
     }
 
+    /** Auto MTU: 1400 on mobile networks (smaller paths, fewer stalls), 1500 on Wi-Fi. */
+    private fun effectiveMtu(): Int {
+        val m = store.mtu
+        if (m > 0) return m
+        val caps = runCatching { cm.getNetworkCapabilities(cm.activeNetwork) }.getOrNull()
+        return if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true) 1400 else 1500
+    }
+
+    /**
+     * When the physical network changes (Wi-Fi to mobile, re-attach to the operator), connections of the core
+     * hang until they time out. Tell Android which network the VPN rides on and restart the core shortly after.
+     */
+    private fun watchNetwork() {
+        if (netCb != null) return
+        val req = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build()
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = evaluate()
+            override fun onLost(network: Network) = evaluate()
+            private fun evaluate() {
+                val now = cm.activeNetwork            // this app sits outside the VPN, so this is the physical default network
+                if (now == null || now == lastNet) return
+                val first = lastNet == null
+                lastNet = now
+                runCatching { setUnderlyingNetworks(arrayOf(now)) }
+                if (first) return
+                netTimer?.cancel(false)
+                netTimer = watchdog.schedule({ if (State.connected.value) reconnectEngine() }, 800, TimeUnit.MILLISECONDS)
+            }
+        }
+        netCb = cb
+        lastNet = cm.activeNetwork
+        runCatching { setUnderlyingNetworks(lastNet?.let { arrayOf(it) }) }
+        runCatching { cm.registerNetworkCallback(req, cb) }
+    }
+
+    private fun unwatchNetwork() {
+        netTimer?.cancel(false); netTimer = null
+        netCb?.let { runCatching { cm.unregisterNetworkCallback(it) } }
+        netCb = null; lastNet = null
+    }
+
     private fun stopTimers() {
         sampleTask?.cancel(false); sampleTask = null
         dogTask?.cancel(false); dogTask = null
@@ -208,6 +261,7 @@ class ThresholdVpnService : VpnService() {
      * The core holds its own copy of the descriptor; if it does not close it, Android keeps showing the VPN as active.
      */
     private fun teardown() {
+        unwatchNetwork()
         // nothing is running (first connect): skip the wait entirely
         if (xfd >= 0 || tun != null || State.connected.value)
             runCatching { stopper.submit(Runnable { try { engine.stop() } catch (e: Throwable) { } }).get(4, TimeUnit.SECONDS) }

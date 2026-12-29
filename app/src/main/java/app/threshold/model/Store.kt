@@ -44,7 +44,7 @@ class Store(ctx: Context) {
         get() = getB("frag", false)
         set(v) = putB("frag", v)
     var mtu: Int
-        get() = getI("mtu", 1500)
+        get() = getI("mtu", 0)
         set(v) = putI("mtu", v)
     var theme: Int
         get() = getI("theme", 1)
@@ -62,6 +62,10 @@ class Store(ctx: Context) {
     var tileOpensApp: Boolean
         get() = getB("tileopen", true)
         set(v) = putB("tileopen", v)
+    /** The core answers DNS itself: cached, IPv4 only (no AAAA answers, so no stalls on IPv6-less servers). */
+    var fastDns: Boolean
+        get() = getB("fastdns", false)
+        set(v) = putB("fastdns", v)
     var downloaderCode: String
         get() = p.getString("dlcode", "") ?: ""
         set(v) { p.edit().putString("dlcode", v).apply() }
