@@ -24,20 +24,25 @@ class UpdateInfo(val build: Int, val notes: String)
 
 /** Checks the GitHub release, downloads the APK and hands it to the system installer. */
 object Updater {
+    /** HTTP status of the last update check: 200 ok, 404 repository is private or release missing, -1 no connection. */
+    @Volatile var lastCode = 0
+
     fun installedBuild(ctx: Context): Long =
         PackageInfoCompat.getLongVersionCode(ctx.packageManager.getPackageInfo(ctx.packageName, 0))
 
     /** The release is named "Threshold build N"; null if unreachable (offline or private repository). */
     fun latest(): UpdateInfo? = try {
+        lastCode = 0
         val c = URL(Release.API).openConnection() as HttpURLConnection
         c.connectTimeout = 8000; c.readTimeout = 8000
         c.setRequestProperty("Accept", "application/vnd.github+json")
         c.setRequestProperty("User-Agent", "Threshold")
+        lastCode = c.responseCode
         val o = JSONObject(c.inputStream.bufferedReader().readText())
         c.disconnect()
         val n = Regex("(\\d+)").find(o.optString("name"))?.value?.toIntOrNull()
         if (n == null) null else UpdateInfo(n, o.optString("body"))
-    } catch (e: Exception) { null }
+    } catch (e: Exception) { if (lastCode == 0) lastCode = -1; null }
 
     fun download(ctx: Context, progress: (Int) -> Unit): File? = try {
         val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }

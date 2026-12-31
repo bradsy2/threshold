@@ -216,7 +216,6 @@ class MainActivity : ComponentActivity() {
     private var tick by mutableIntStateOf(0)
     private var pingAt = 0L
     private var addMode by mutableStateOf(false)     // the Add screen is shown inside the Servers tab
-    private var paramsDlg by mutableStateOf(false)
     private var tvDlg by mutableStateOf(false)
     private var onboard by mutableStateOf(false)
     private var updateInfo by mutableStateOf<UpdateInfo?>(null)
@@ -334,7 +333,6 @@ class MainActivity : ComponentActivity() {
         qrText?.let { QrDialog(it) }
         if (speedDlg) SpeedDialog()
         if (histDlg) HistoryDialog()
-        if (paramsDlg) ParamsSheet()
         if (subDlg) SubSheet()
         if (tvDlg) TvSheet()
         if (onboard) Onboarding(
@@ -456,7 +454,6 @@ class MainActivity : ComponentActivity() {
             if (allServers().isEmpty()) EmptyHint(goServers) else ServerRow(s)
             Spacer(Modifier.height(12.dp))
             subs.firstOrNull { selected in it.links && it.url.isNotEmpty() }?.let { SubCompact(it); Spacer(Modifier.height(12.dp)) }
-            ParamsRow()
             Spacer(Modifier.height(20.dp))
         }
     }
@@ -853,6 +850,7 @@ class MainActivity : ComponentActivity() {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Title("Настройки")
+            Panel { ParamsContent() }
             Panel {
                 Label("Тема")
                 Seg(listOf("Авто", "Тёмная", "Светлая"), themeV) { themeV = it; store.theme = it }
@@ -954,44 +952,8 @@ class MainActivity : ComponentActivity() {
 
     // ----- home: compact summaries that open details -----
 
-    @Composable
-    private fun ParamsRow() {
-        val p = P
-        val unused = tick
-        val mode = store.splitMode
-        val n = if (mode == 2) store.onlyApps.size else store.bypass.size
-        val profile = listOf("Обычный", "Игры", "Стриминг")[store.profile.coerceIn(0, 2)]
-        val split = when (mode) {
-            0 -> "все приложения"
-            1 -> if (n == 0) "исключения не выбраны" else "мимо VPN: $n"
-            else -> if (n == 0) "приложения не выбраны" else "только $n через VPN"
-        }
-        OutlinedCard(onClick = { paramsDlg = true }, modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, p.ln),
-            colors = CardDefaults.outlinedCardColors(containerColor = p.sf)) {
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Параметры", color = p.mu, style = MaterialTheme.typography.labelMedium)
-                    Text("$profile · $split", color = p.tx, style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Text("Изменить", color = p.acHi, style = MaterialTheme.typography.labelLarge)
-            }
-        }
-    }
 
-    @Composable
-    private fun ParamsSheet() {
-        val p = P
-        val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(onDismissRequest = { paramsDlg = false }, sheetState = sheet, containerColor = p.sf) {
-            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("Параметры подключения", color = p.tx, style = MaterialTheme.typography.titleMedium)
-                ParamsContent()
-            }
-        }
-    }
 
-    /** Short subscription card for the home screen; tap for the full details with the daily usage chart. */
     @Composable
     private fun SubCompact(sub: Sub) {
         val p = P
@@ -1042,18 +1004,21 @@ class MainActivity : ComponentActivity() {
         val p = P
         Surface(shape = Soft, color = lerp(p.sf, p.ac, 0.12f), border = BorderStroke(1.dp, p.acHi.copy(alpha = 0.5f)),
             modifier = Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Доступно обновление", color = p.tx, style = MaterialTheme.typography.titleSmall)
-                    Text(if (updProgress >= 0) "Загрузка $updProgress%" else "Сборка ${info.build}", color = p.mu,
-                        style = MaterialTheme.typography.bodySmall)
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Доступно обновление", color = p.tx, style = MaterialTheme.typography.titleSmall)
+                        Text(if (updProgress >= 0) "Загрузка $updProgress%" else "Сборка ${info.build}", color = p.mu,
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    Button(onClick = { installUpdate() }, shape = Soft, enabled = updProgress < 0) { Text("Установить") }
                 }
-                Button(onClick = { installUpdate() }, shape = Soft, enabled = updProgress < 0) { Text("Установить") }
+                if (updProgress >= 0) LinearProgressIndicator(progress = { updProgress / 100f },
+                    modifier = Modifier.fillMaxWidth(), color = p.acHi, trackColor = p.ln)
             }
         }
     }
 
-    /** Install on Android TV / Fire TV with Downloader by AFTVnews: direct link, QR and short code. */
     @Composable
     private fun TvSheet() {
         val p = P
@@ -1533,7 +1498,11 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 updateInfo = if (info != null && info.build > cur) info else null
                 if (manual) toast(when {
-                    info == null -> "Не удалось проверить обновления"
+                    info == null -> when (Updater.lastCode) {
+                        404 -> "Обновления недоступны: репозиторий закрыт. Сделайте его публичным"
+                        -1 -> "Нет соединения с GitHub"
+                        else -> "Не удалось проверить обновления (код ${Updater.lastCode})"
+                    }
                     info.build > cur -> "Доступна сборка ${info.build}"
                     else -> "У вас последняя версия"
                 })

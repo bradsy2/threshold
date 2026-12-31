@@ -99,3 +99,6 @@ Removed the 4 KB per-connection buffer cap and QUIC sniffing; MTU is automatic (
 
 ## IP / DNS / IPv6 check removed
 The protection card, the leak pills and the IP check dialog are gone, and nothing queries IP services on connect any more. The speed test moved to Settings, Приложение.
+
+## Home trimmed, updates
+Home ends with the subscription card; modes and split tunneling moved to the top of Settings. In-app update: banner with a progress bar on Home when a newer build exists, Settings, Приложение, "Проверить обновление"; a failed check now explains why (404 = private repository).
