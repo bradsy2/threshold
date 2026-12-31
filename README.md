@@ -96,3 +96,6 @@ IP lookups ask Cloudflare trace, ipwho.is and ipify at once (first answer wins, 
 
 ## Mobile networks
 Removed the 4 KB per-connection buffer cap and QUIC sniffing; MTU is automatic (1400 on mobile, 1500 on Wi-Fi); the core is restarted and the VPN's underlying network updated when the physical network changes; two DNS servers; optional core-side DNS (cache, IPv4 only). Operator-side throttling or blocking of the server address cannot be fixed by the client: pick another server or transport.
+
+## IP / DNS / IPv6 check removed
+The protection card, the leak pills and the IP check dialog are gone, and nothing queries IP services on connect any more. The speed test moved to Settings, Приложение.

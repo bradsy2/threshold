@@ -191,8 +191,6 @@ private val DnsIcon: ImageVector by lazy {
         .build()
 }
 
-private data class Leaks(val ip: Boolean? = null, val dns: Boolean? = null, val ipv6: Boolean? = null)
-private data class IpPair(val direct: Net.IpInfo?, val vpn: Net.IpInfo?)
 
 private fun pingColor(p: Pal, ping: Int?): Color = when {
     ping == null -> p.bad; ping < 120 -> p.good; ping < 250 -> p.warn; else -> p.bad
@@ -232,16 +230,12 @@ class MainActivity : ComponentActivity() {
     private var appsDlg by mutableIntStateOf(0)      // 1 = bypass, 2 = only through VPN, 3 = auto-connect triggers
     private var qrText by mutableStateOf<String?>(null)
     private var speedDlg by mutableStateOf(false)
-    private var ipDlg by mutableStateOf(false)
     private var histDlg by mutableStateOf(false)
     private var filter by mutableIntStateOf(0)
     private var sortPing by mutableStateOf(false)
     private var spDirect by mutableStateOf<Net.Speed?>(null)
     private var spVpn by mutableStateOf<Net.Speed?>(null)
     private var spBusy by mutableStateOf<String?>(null)
-    private var leaks by mutableStateOf(Leaks())
-    private var ipRes by mutableStateOf(IpPair(null, null))
-    private var checking by mutableStateOf(false)
     private var wallBmp by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
     private var homePing by mutableStateOf<Int?>(null)
     private var pinging by mutableStateOf(false)
@@ -339,7 +333,6 @@ class MainActivity : ComponentActivity() {
         if (picker != 0) ServerPicker()
         qrText?.let { QrDialog(it) }
         if (speedDlg) SpeedDialog()
-        if (ipDlg) IpDialog()
         if (histDlg) HistoryDialog()
         if (paramsDlg) ParamsSheet()
         if (subDlg) SubSheet()
@@ -425,7 +418,7 @@ class MainActivity : ComponentActivity() {
         val since by State.since.collectAsState()
         val busy by State.connecting.collectAsState()
         LaunchedEffect(on) {
-            if (on) { delay(1200); testHomePing(); runIpCheck() } else { homePing = null; leaks = Leaks() }
+            if (on) { delay(1200); testHomePing() } else homePing = null
         }
         val s = allServers().firstOrNull { it.raw == selected }
         val statusColor by animateColorAsState(if (on || busy) p.acHi else p.tx, label = "status")
@@ -461,8 +454,6 @@ class MainActivity : ComponentActivity() {
             Spacer(Modifier.height(16.dp))
             QuickSwitch()
             if (allServers().isEmpty()) EmptyHint(goServers) else ServerRow(s)
-            Spacer(Modifier.height(12.dp))
-            Protection(on)
             Spacer(Modifier.height(12.dp))
             subs.firstOrNull { selected in it.links && it.url.isNotEmpty() }?.let { SubCompact(it); Spacer(Modifier.height(12.dp)) }
             ParamsRow()
@@ -600,57 +591,6 @@ class MainActivity : ComponentActivity() {
     }
 
     /** One quiet line on the home screen; the details (pills, IP, speed test) live in the dialog. */
-    @Composable
-    private fun Protection(on: Boolean) {
-        val p = P
-        val l = leaks
-        val known = listOf(l.ip, l.dns, l.ipv6)
-        val summary: Pair<String, Color> = when {
-            !on -> "VPN выключен" to p.mu
-            known.any { it == false } -> "Есть утечки" to p.bad
-            known.all { it == true } -> "Всё в порядке" to p.good
-            else -> "Проверяю…" to p.mu
-        }
-        OutlinedCard(onClick = { ipDlg = true; if (State.connected.value) runIpCheck() }, modifier = Modifier.fillMaxWidth(),
-            border = BorderStroke(1.dp, p.ln), colors = CardDefaults.outlinedCardColors(containerColor = p.sf)) {
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(summary.second))
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Защита", color = p.mu, style = MaterialTheme.typography.labelMedium)
-                    Text(summary.first, color = summary.second, style = MaterialTheme.typography.titleSmall)
-                }
-                Text("Подробнее", color = p.mu, style = MaterialTheme.typography.labelLarge)
-            }
-        }
-    }
-
-    @Composable
-    private fun ProtectionPills(on: Boolean) {
-        val l = leaks
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatusPill("IP", l.ip, "скрыт", "не скрыт", on)
-            StatusPill("DNS", l.dns, "в туннеле", "утечка", on)
-            StatusPill("IPv6", l.ipv6, "защищён", "утечка", on)
-            if (on && bypassActive()) StatusPill("Обход", true, "активен", "", on)
-        }
-    }
-
-    @Composable
-    private fun StatusPill(label: String, ok: Boolean?, good: String, bad: String, on: Boolean) {
-        val p = P
-        val c = when (ok) { true -> p.good; false -> p.bad; null -> p.mu }
-        val text = when (ok) { true -> good; false -> bad; null -> if (on) "проверка" else "—" }
-        Surface(shape = RoundedCornerShape(50), color = c.copy(alpha = 0.10f), border = BorderStroke(1.dp, c.copy(alpha = 0.35f))) {
-            Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(c))
-                Spacer(Modifier.width(6.dp))
-                Text(label, color = p.tx, style = MaterialTheme.typography.labelMedium)
-                Spacer(Modifier.width(6.dp))
-                Text(text, color = c, style = MaterialTheme.typography.labelMedium)
-            }
-        }
-    }
 
 
 
@@ -992,6 +932,9 @@ class MainActivity : ComponentActivity() {
                 Label("Приложение")
                 SwitchItem("Плитка в шторке открывает приложение", "Выключите, чтобы плитка включала и выключала VPN",
                     store.tileOpensApp) { cfg { tileOpensApp = it } }
+                ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    headlineContent = { Text("Тест скорости") }, supportingContent = { Text("Без VPN и через VPN") },
+                    modifier = Modifier.clickable { speedDlg = true })
                 ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     headlineContent = { Text("Версия") }, supportingContent = { Text(appVersion) })
                 ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -1360,49 +1303,7 @@ class MainActivity : ComponentActivity() {
             })
     }
 
-    @Composable
-    private fun IpRow(label: String, i: Net.IpInfo?) {
-        val p = P
-        Column {
-            Text(label, color = p.mu, style = MaterialTheme.typography.labelMedium)
-            if (i == null) Text("нет данных", color = p.mu, style = MaterialTheme.typography.bodyMedium)
-            else {
-                Text("${i.ip}  ${i.place}", color = p.tx, fontFamily = Mono, style = MaterialTheme.typography.bodyMedium)
-                Text(i.org + if (i.flags.isNotEmpty()) " · " + i.flags.joinToString(", ") else "", color = p.mu, style = MaterialTheme.typography.bodySmall)
-            }
-        }
-    }
 
-    @Composable
-    private fun IpDialog() {
-        val p = P
-        val r = ipRes
-        val v = r.vpn
-        val on by State.connected.collectAsState()
-        AlertDialog(
-            onDismissRequest = { ipDlg = false }, title = { Text("Защита и проверки") },
-            confirmButton = { TextButton(onClick = { ipDlg = false }) { Text("Закрыть") } },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ProtectionPills(on)
-                    HorizontalDivider(color = p.ln)
-                    IpRow("Без VPN", r.direct)
-                    IpRow("Через VPN", v)
-                    Text(when {
-                        v == null -> "Подключитесь к VPN и повторите проверку"
-                        v.bad -> "IP с плохой репутацией: часть сайтов может блокировать"
-                        r.direct?.ip == v.ip -> "IP не изменился: трафик идёт мимо VPN"
-                        "дата-центр" in v.flags -> "IP чистый; это адрес дата-центра, как у большинства VPN"
-                        else -> "IP чистый"
-                    }, color = p.tx, style = MaterialTheme.typography.bodyMedium)
-                    Text("DNS: запросы идут через туннель (по настройке). IPv6: ${if (store.ipv6Guard) "направлен в туннель" else "не защищён"}. WebRTC проверяется только в браузере, например на browserleaks.com/webrtc.",
-                        color = p.mu, style = MaterialTheme.typography.bodySmall)
-                    if (checking) Text("Проверяю…", color = p.acHi)
-                    Button(onClick = { runIpCheck() }, shape = Soft, modifier = Modifier.fillMaxWidth()) { Text("Проверить IP") }
-                    OutlinedButton(onClick = { ipDlg = false; speedDlg = true }, shape = Soft, modifier = Modifier.fillMaxWidth()) { Text("Тест скорости") }
-                }
-            })
-    }
 
     @Composable
     private fun HistoryDialog() {
@@ -1589,28 +1490,6 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Compares the IP seen without and with the VPN; also fills the IP / DNS / IPv6 indicators. */
-    private fun runIpCheck() {
-        if (checking) return
-        checking = true
-        Thread {
-            val on = State.connected.value
-            // both lookups run at the same time; reputation flags come later and only refine the result
-            val fd = pool.submit(java.util.concurrent.Callable { Net.ipQuick(null) })
-            val fv = if (on) pool.submit(java.util.concurrent.Callable { Net.ipQuick(Net.proxy()) }) else null
-            val direct = fd.get()
-            val vpn = fv?.get()
-            val ipOk = if (direct == null || vpn == null) null else vpn.ip != direct.ip
-            val v6 = if (on) (store.ipv6Guard || !Net.hasGlobalIpv6()) else null
-            runOnUiThread {
-                ipRes = IpPair(direct, vpn)
-                leaks = Leaks(ipOk, if (on) true else null, v6)
-                checking = false
-            }
-            if (vpn != null) Net.ipDetails(Net.proxy())?.let { d ->
-                if (d.ip == vpn.ip) runOnUiThread { ipRes = IpPair(direct, d) }
-            }
-        }.start()
-    }
 
     /** Pings candidates and selects the best one before connecting (autoselect, Games and Streaming profiles). */
     private fun smartPick(then: () -> Unit) {
